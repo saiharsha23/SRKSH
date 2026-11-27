@@ -178,3 +178,28 @@ export interface WhatsAppApiSettings {
   webhook_url?: string | null
   updated_at?: string
 }
+
+export interface Judge {
+  id: string
+  name: string
+  sort_order: number
+  is_active: boolean
+  created_at?: string
+}
+
+export interface LogoScore {
+  id: string
+  team_id: string
+  judge_id: string
+  teamwork_marks: number
+  viva_marks: number
+  video_marks: number
+  presentation_marks: number
+  design_marks: number
+  total_score: number
+  notes?: string | null
+  is_locked?: boolean
+  created_at?: string
+  updated_at?: string
+}
+

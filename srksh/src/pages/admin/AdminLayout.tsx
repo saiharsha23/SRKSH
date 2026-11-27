@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
-import { BarChart3, Camera, Image, LayoutDashboard, ListChecks, LogOut, Medal, Menu, Settings, Swords, Users, X } from 'lucide-react'
+import { Award, BarChart3, Camera, Image, LayoutDashboard, ListChecks, LogOut, Medal, Menu, Settings, Swords, Users, X } from 'lucide-react'
 import { useAuth } from '../../lib/auth'
 import { isConfigured } from '../../lib/supabase'
 import { Logo } from '../../components/Layout'
@@ -12,6 +12,7 @@ const hpl = [
   { to: '/admin/sports', label: 'Sports', icon: Swords },
   { to: '/admin/results', label: 'Results and Points', icon: ListChecks },
   { to: '/admin/leaderboard', label: 'Leaderboard', icon: Medal },
+  { to: '/admin/logo-judging', label: 'Logo Judging', icon: Award },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ]
 const site = [
