@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Share2,
   Sparkles,
+  Trash2,
   Trophy,
   UserCheck,
   Users,
@@ -295,6 +296,31 @@ export default function AdminLogoJudging() {
       toast('success', `Added ${name}!`)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to add judge.'
+      toast('error', msg)
+    }
+  }
+
+  async function handleDeleteJudge(j: Judge) {
+    const scoredCount = scores.filter(s => s.judge_id === j.id).length
+    const warning = scoredCount > 0
+      ? `Are you sure you want to delete "${j.name}"?\n\nWarning: This will also permanently delete ${scoredCount} team evaluation(s) submitted by this judge!`
+      : `Delete judge "${j.name}"?`
+
+    if (!confirm(warning)) return
+
+    try {
+      const { error } = await supabase
+        .from('judges')
+        .delete()
+        .eq('id', j.id)
+
+      if (error) throw error
+
+      setJudges(prev => prev.filter(x => x.id !== j.id))
+      setScores(prev => prev.filter(s => s.judge_id !== j.id))
+      toast('success', `Deleted "${j.name}".`)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete judge.'
       toast('error', msg)
     }
   }
@@ -758,6 +784,14 @@ export default function AdminLogoJudging() {
                       className="flex items-center gap-1.5 rounded-lg border border-sand px-3 py-1.5 text-xs font-semibold text-bark hover:bg-sand-soft transition"
                     >
                       <Edit2 className="h-3.5 w-3.5" /> Rename
+                    </button>
+
+                    <button
+                      onClick={() => handleDeleteJudge(j)}
+                      className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition active:scale-95"
+                      title={`Delete ${j.name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
                     </button>
                   </div>
                 </div>
