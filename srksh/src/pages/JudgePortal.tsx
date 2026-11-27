@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useTransition } from 'react'
 import { Link } from 'react-router-dom'
-import { Award, CheckCircle2, ChevronRight, RefreshCw, RotateCcw, UserCheck, Users, ShieldAlert, Sparkles, MessageSquare, ArrowLeft } from 'lucide-react'
+import { Award, CheckCircle2, ChevronRight, KeyRound, Lock, RefreshCw, RotateCcw, UserCheck, Users, ShieldAlert, Sparkles, MessageSquare, ArrowLeft } from 'lucide-react'
 import { supabase, imageUrl } from '../lib/supabase'
 import type { Judge, LogoScore, Team } from '../types'
 import { useToast } from '../components/ui'
@@ -53,10 +53,19 @@ const CRITERIA: CriteriaConfig[] = [
 
 const QUICK_PRESETS = [0, 4, 6, 7, 8, 8.5, 9, 9.5, 10]
 const STORAGE_JUDGE_KEY = 'srksh_active_logo_judge_id'
+const STORAGE_PIN_KEY = 'srksh_judge_pin_auth'
+const JUDGE_ACCESS_PIN = '1911'
 
 export default function JudgePortal() {
   const toast = useToast()
   const [, startTransition] = useTransition()
+
+  // PIN Access Protection (Required PIN: 1911)
+  const [isPinVerified, setIsPinVerified] = useState<boolean>(() => {
+    return localStorage.getItem(STORAGE_PIN_KEY) === JUDGE_ACCESS_PIN
+  })
+  const [pinInput, setPinInput] = useState('')
+  const [pinError, setPinError] = useState(false)
 
   const [judges, setJudges] = useState<Judge[]>([])
   const [teams, setTeams] = useState<Team[]>([])
@@ -206,6 +215,28 @@ export default function JudgePortal() {
     }
   }
 
+  function handleVerifyPin(e: React.FormEvent) {
+    e.preventDefault()
+    if (pinInput.trim() === JUDGE_ACCESS_PIN) {
+      localStorage.setItem(STORAGE_PIN_KEY, JUDGE_ACCESS_PIN)
+      setIsPinVerified(true)
+      setPinError(false)
+      toast('success', 'PIN verified. Welcome to the Judge Portal!')
+    } else {
+      setPinError(true)
+      toast('error', 'Incorrect PIN. Access denied.')
+    }
+  }
+
+  function lockPortal() {
+    if (confirm('Lock this portal? You will need the access PIN (1911) to re-enter.')) {
+      localStorage.removeItem(STORAGE_PIN_KEY)
+      setIsPinVerified(false)
+      setPinInput('')
+      setPinError(false)
+    }
+  }
+
   async function handleSaveScore(advanceToNext = false) {
     if (!activeJudgeId || !selectedTeamId) return
     setSaving(true)
@@ -330,7 +361,67 @@ export default function JudgePortal() {
     )
   }
 
-  // SCREEN 1: JUDGE NAME SELECTION (No PIN, Just tap name!)
+  // SCREEN 0: PIN GATEWAY (Access code 1911 required)
+  if (!isPinVerified) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-sand-soft/20 px-4 py-8">
+        <div className="w-full max-w-sm rounded-3xl border border-sand bg-white p-6 sm:p-8 shadow-lg">
+          <div className="text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-saffron text-bark shadow-md">
+              <Lock className="h-8 w-8" />
+            </div>
+            <h1 className="mt-4 text-xl font-bold tracking-tight text-bark">Logo Presentation 2026</h1>
+            <p className="mt-1 text-xs font-semibold uppercase tracking-widest text-saffron-dark">Confidential Judge Portal</p>
+            <p className="mt-3 text-xs text-bark-soft">
+              Enter the access PIN to open the judging console.
+            </p>
+          </div>
+
+          <form onSubmit={handleVerifyPin} className="mt-6 space-y-4">
+            <div>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={8}
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value)
+                  if (pinError) setPinError(false)
+                }}
+                placeholder="PIN"
+                autoFocus
+                className={`w-full rounded-2xl border text-center text-3xl font-mono tracking-[0.4em] p-3 text-bark placeholder:tracking-normal placeholder:font-sans placeholder:text-sm focus:outline-none transition ${
+                  pinError
+                    ? 'border-red-500 bg-red-50/50 focus:border-red-500'
+                    : 'border-sand bg-sand-soft/30 focus:border-saffron focus:bg-white'
+                }`}
+              />
+              {pinError && (
+                <p className="mt-2 text-center text-xs font-semibold text-red-600">
+                  Incorrect PIN. Please enter 1911.
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-saffron py-3 text-sm font-bold text-bark shadow-sm hover:brightness-105 active:scale-[0.98] transition"
+            >
+              <KeyRound className="h-4 w-4" />
+              <span>Unlock Portal</span>
+            </button>
+          </form>
+
+          <div className="mt-6 rounded-2xl bg-sand-soft/50 p-3 text-center text-[11px] text-bark-soft">
+            <p>Access is restricted strictly to appointed judges.</p>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // SCREEN 1: JUDGE NAME SELECTION
   if (!activeJudge) {
     return (
       <div className="min-h-screen bg-sand-soft/20 px-4 py-8">
@@ -410,12 +501,21 @@ export default function JudgePortal() {
             </div>
           </div>
 
-          <button
-            onClick={switchJudge}
-            className="rounded-lg border border-sand px-2.5 py-1 text-xs font-semibold text-bark-soft hover:bg-sand-soft hover:text-bark transition"
-          >
-            Switch
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={switchJudge}
+              className="rounded-lg border border-sand px-2.5 py-1 text-xs font-semibold text-bark-soft hover:bg-sand-soft hover:text-bark transition"
+            >
+              Switch
+            </button>
+            <button
+              onClick={lockPortal}
+              className="rounded-lg border border-sand p-1.5 text-bark-soft hover:bg-sand-soft hover:text-bark transition"
+              title="Lock portal"
+            >
+              <Lock className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Progress Bar */}
@@ -451,11 +551,10 @@ export default function JudgePortal() {
                       setSelectedTeamId(t.id)
                     })
                   }}
-                  className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left transition-all ${
-                    isSelected
+                  className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left transition-all ${isSelected
                       ? 'border-2 border-saffron bg-saffron/10 shadow-sm ring-2 ring-saffron/20'
                       : 'border border-sand bg-sand-soft/30 hover:bg-sand-soft'
-                  }`}
+                    }`}
                 >
                   <div
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-bold text-xs text-white shadow-2xs"

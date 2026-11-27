@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Flame,
   Layers,
+  Lock,
   Medal,
   Plus,
   RefreshCw,
@@ -173,8 +174,9 @@ export default function AdminLogoJudging() {
 
   function copyJudgeLink() {
     const url = `${window.location.origin}/judge`
-    navigator.clipboard.writeText(url)
-    toast('success', `Copied Judge URL to clipboard: ${url}`)
+    const message = `🏆 *HPL 2026 — Logo Presentation Judging Portal*\n\n📱 Link: ${url}\n🔑 Access PIN: *1911*\n\nOpen on your phone, enter PIN 1911, and select your name to evaluate teams.`
+    navigator.clipboard.writeText(message)
+    toast('success', `Copied Judge URL and PIN (1911) for WhatsApp!`)
   }
 
   function copyWhatsAppSummary() {
@@ -374,6 +376,11 @@ export default function AdminLogoJudging() {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs font-bold text-amber-900 shadow-2xs">
+            <Lock className="h-3.5 w-3.5 text-amber-700" />
+            <span>Judge PIN: <span className="font-mono text-sm tracking-wider font-black text-amber-950">1911</span></span>
+          </div>
+
           <button
             onClick={copyJudgeLink}
             className="flex items-center gap-2 rounded-xl border border-sand bg-white px-3.5 py-2 text-xs font-bold text-bark shadow-xs hover:border-saffron hover:bg-saffron/5 transition active:scale-95"
