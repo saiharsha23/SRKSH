@@ -345,7 +345,7 @@ export default function AdminLogoJudging() {
             <h1 className="text-2xl font-bold tracking-tight text-bark">Logo Presentation Judging</h1>
           </div>
           <p className="mt-1 text-sm text-bark-soft">
-            Live scoring control room: 8 Judges × 5 Criteria (50 Marks Total)
+            Live scoring control room: {judges.length} Judges × 5 Criteria (50 Marks Total)
           </p>
         </div>
 
@@ -437,7 +437,7 @@ export default function AdminLogoJudging() {
           }`}
         >
           <Layers className="h-4 w-4" />
-          Live 8x8 Scoring Matrix
+          Live Scoring Matrix ({judges.length} Judges)
         </button>
 
         <button
@@ -647,7 +647,7 @@ export default function AdminLogoJudging() {
                     <th className="px-3 py-3 text-center">Video (10)</th>
                     <th className="px-3 py-3 text-center">Pres. (10)</th>
                     <th className="px-3 py-3 text-center">Design (10)</th>
-                    <th className="px-4 py-3 text-center">Total (/400)</th>
+                    <th className="px-4 py-3 text-center">Total (/{judges.length * 50})</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-sand/60">
