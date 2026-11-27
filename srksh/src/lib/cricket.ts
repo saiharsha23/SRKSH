@@ -232,8 +232,16 @@ export function formatBallBadge(b: CricketDelivery): { text: string; bgClass: st
       return { text: extra, bgClass: 'bg-amber-500 text-white font-semibold' }
     }
     if (b.extra_type === 'no_ball') {
-      const total = (b.runs_batter || 0) + 1
-      return { text: `Nb${b.runs_batter ? `+${b.runs_batter}` : ''}`, bgClass: 'bg-amber-600 text-white font-semibold' }
+      if (b.runs_batter === 6) {
+        return { text: '6nb', bgClass: 'bg-purple-600 text-white font-black ring-1 ring-amber-400' }
+      }
+      if (b.runs_batter === 4) {
+        return { text: '4nb', bgClass: 'bg-blue-600 text-white font-black ring-1 ring-amber-400' }
+      }
+      if (b.runs_batter && b.runs_batter > 0) {
+        return { text: `${b.runs_batter}nb`, bgClass: 'bg-amber-600 text-white font-bold' }
+      }
+      return { text: 'Nb', bgClass: 'bg-amber-600 text-white font-semibold' }
     }
     if (b.extra_type === 'bye') {
       return { text: `B${b.extra_runs}`, bgClass: 'bg-bark-soft text-white' }
@@ -283,8 +291,25 @@ export function generateAutoCommentary(d: {
   }
 
   if (isExtra) {
-    if (extraType === 'wide') return `Wide ball called! ${bowler} sprays it well outside off stump.`
-    if (extraType === 'no_ball') return `NO BALL called by the umpire! Overstepping from ${bowler}, free hit coming up!`
+    if (extraType === 'wide') {
+      const extraRuns = (d.extraRuns || 1) - 1
+      if (extraRuns > 0) {
+        return `Wide ball plus ${extraRuns} extra run${extraRuns > 1 ? 's' : ''} taken! ${bowler} sprays it well outside off stump.`
+      }
+      return `Wide ball called! ${bowler} sprays it well outside off stump.`
+    }
+    if (extraType === 'no_ball') {
+      if (runs === 6) {
+        return `NO BALL & SIX! Free hit coming up and ${striker} deposits ${bowler} deep into the stands for a massive maximum! 7 runs off the delivery!`
+      }
+      if (runs === 4) {
+        return `NO BALL & FOUR! Smashed to the boundary fence by ${striker} off ${bowler}! 5 runs added to the total and free hit next!`
+      }
+      if (runs > 0) {
+        return `NO BALL! Overstepping from ${bowler} and ${striker} works it away for ${runs} run${runs === 1 ? '' : 's'} off the bat! ${runs + 1} runs in total, free hit coming up!`
+      }
+      return `NO BALL called by the umpire! Overstepping from ${bowler}, 1 penalty run awarded and free hit coming up!`
+    }
     if (extraType === 'bye') return `Byes taken. The ball beats both batter and keeper.`
     if (extraType === 'leg_bye') return `Leg bye signaled as the ball deflects off the pads.`
   }

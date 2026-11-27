@@ -55,6 +55,9 @@ export default function CricketScorerConsole({
   const [wicketFielder, setWicketFielder] = useState('')
   const [nextBatter, setNextBatter] = useState('')
 
+  const [noBallModalOpen, setNoBallModalOpen] = useState(false)
+  const [wideModalOpen, setWideModalOpen] = useState(false)
+
   const [newBatterModalOpen, setNewBatterModalOpen] = useState(false)
   const [newBatterName, setNewBatterName] = useState('')
 
@@ -751,35 +754,21 @@ export default function CricketScorerConsole({
               <button
                 type="button"
                 disabled={busy}
-                className="btn-outline py-2.5 text-xs font-bold border-amber-500 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                onClick={() =>
-                  void recordDelivery({
-                    runsBatter: 0,
-                    isExtra: true,
-                    extraType: 'wide',
-                    extraRuns: 1,
-                    isWicket: false,
-                  })
-                }
+                className="btn-outline py-2.5 text-xs font-bold border-amber-500 bg-amber-50 text-amber-900 hover:bg-amber-100 cursor-pointer"
+                onClick={() => setWideModalOpen(true)}
+                title="Record Wide with optional additional runs"
               >
-                Wide (Wd)
+                Wide (Wd)...
               </button>
 
               <button
                 type="button"
                 disabled={busy}
-                className="btn-outline py-2.5 text-xs font-bold border-amber-600 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                onClick={() =>
-                  void recordDelivery({
-                    runsBatter: 0,
-                    isExtra: true,
-                    extraType: 'no_ball',
-                    extraRuns: 1,
-                    isWicket: false,
-                  })
-                }
+                className="btn-outline py-2.5 text-xs font-bold border-amber-600 bg-amber-50 text-amber-900 hover:bg-amber-100 cursor-pointer"
+                onClick={() => setNoBallModalOpen(true)}
+                title="Record No Ball with optional runs off bat (1, 2, 4, 6)"
               >
-                No Ball (Nb)
+                No Ball (Nb)...
               </button>
 
               <button
@@ -815,6 +804,48 @@ export default function CricketScorerConsole({
               >
                 Bye (1)
               </button>
+            </div>
+
+            {/* Quick 1-Tap No Ball Shortcuts: 1, 2, 4, 6 */}
+            <div className="rounded-2xl border border-amber-300/80 bg-amber-50/70 p-2.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-amber-950 mb-1.5">
+                <span>⚡ Quick No Ball + Runs:</span>
+                <span className="text-[10px] font-normal text-amber-800">1-tap scoring</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[
+                  { runs: 0, label: 'Nb (1)', tip: 'No Ball only (1 run total)' },
+                  { runs: 1, label: 'Nb+1 (2)', tip: 'No Ball + 1 run off bat (2 runs total)' },
+                  { runs: 2, label: 'Nb+2 (3)', tip: 'No Ball + 2 runs off bat (3 runs total)' },
+                  { runs: 4, label: 'Nb+4 (5) 🏏', tip: 'No Ball + FOUR off bat (5 runs total, 4 to batter)', isFour: true },
+                  { runs: 6, label: 'Nb+6 (7) 🚀', tip: 'No Ball + SIX off bat (7 runs total, 6 to batter)', isSix: true },
+                ].map(item => (
+                  <button
+                    key={item.runs}
+                    type="button"
+                    disabled={busy}
+                    title={item.tip}
+                    onClick={() =>
+                      void recordDelivery({
+                        runsBatter: item.runs,
+                        isExtra: true,
+                        extraType: 'no_ball',
+                        extraRuns: 1,
+                        isWicket: false,
+                      })
+                    }
+                    className={`rounded-xl py-2 px-1 text-center font-bold text-xs shadow-xs transition active:scale-95 cursor-pointer ${
+                      item.isSix
+                        ? 'bg-purple-600 text-white hover:bg-purple-700'
+                        : item.isFour
+                        ? 'bg-blue-600 text-white hover:bg-blue-700'
+                        : 'bg-white text-amber-950 border border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* WICKET & UNDO BUTTONS */}
@@ -1116,6 +1147,119 @@ export default function CricketScorerConsole({
               }}
             >
               Confirm & Save Result
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* NO BALL CUSTOM RUNS MODAL */}
+      <Modal
+        open={noBallModalOpen}
+        onClose={() => setNoBallModalOpen(false)}
+        title="No Ball (Nb) — Runs off Bat / Additional Runs"
+      >
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+            <p className="font-bold">⚠️ No Ball called (+1 penalty run awarded to team)</p>
+            <p className="mt-0.5 text-amber-800">
+              Did <strong>{striker || 'the batter'}</strong> score runs off the bat or run? Select below:
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            {[
+              { runs: 0, label: '0 Runs (Dot)', sub: '1 Run Total (1nb)', bg: 'bg-cream text-bark hover:bg-sand/40 border-sand' },
+              { runs: 1, label: '+1 Single', sub: '2 Runs Total (1nb+1)', bg: 'bg-white text-bark hover:bg-sand/40 border-sand' },
+              { runs: 2, label: '+2 Double', sub: '3 Runs Total (1nb+2)', bg: 'bg-white text-bark hover:bg-sand/40 border-sand' },
+              { runs: 3, label: '+3 Runs', sub: '4 Runs Total (1nb+3)', bg: 'bg-white text-bark hover:bg-sand/40 border-sand' },
+              { runs: 4, label: '+4 FOUR! 🏏', sub: '5 Runs Total (1nb+4)', bg: 'bg-blue-600 text-white hover:bg-blue-700 border-blue-700 font-bold' },
+              { runs: 6, label: '+6 SIX! 🚀', sub: '7 Runs Total (1nb+6)', bg: 'bg-purple-600 text-white hover:bg-purple-700 border-purple-700 font-bold' },
+            ].map(opt => (
+              <button
+                key={opt.runs}
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setNoBallModalOpen(false)
+                  await recordDelivery({
+                    runsBatter: opt.runs,
+                    isExtra: true,
+                    extraType: 'no_ball',
+                    extraRuns: 1,
+                    isWicket: false,
+                  })
+                }}
+                className={`flex flex-col items-center justify-center rounded-2xl border p-3.5 text-center shadow-xs transition active:scale-95 cursor-pointer ${opt.bg}`}
+              >
+                <span className="text-base font-bold">{opt.label}</span>
+                <span className="text-[11px] opacity-85 mt-0.5">{opt.sub}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="pt-2 border-t border-sand flex justify-between items-center text-xs text-bark-soft">
+            <span>Free hit follows on next delivery</span>
+            <button
+              type="button"
+              className="btn-outline btn-sm"
+              onClick={() => setNoBallModalOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* WIDE CUSTOM RUNS MODAL */}
+      <Modal
+        open={wideModalOpen}
+        onClose={() => setWideModalOpen(false)}
+        title="Wide Ball (Wd) — Additional Runs"
+      >
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+            <p className="font-bold">⚠️ Wide Ball called (+1 penalty run)</p>
+            <p className="mt-0.5 text-amber-800">
+              Did the ball go for additional byes or overthrows?
+            </p>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2.5">
+            {[
+              { total: 1, extraRuns: 1, label: 'Wd (1)', sub: '1 Run (Standard Wide)' },
+              { total: 2, extraRuns: 2, label: 'Wd+1 (2)', sub: '2 Runs (+1 Bye)' },
+              { total: 3, extraRuns: 3, label: 'Wd+2 (3)', sub: '3 Runs (+2 Byes)' },
+              { total: 5, extraRuns: 5, label: 'Wd+4 (5) 🏏', sub: '5 Runs (+4 Boundary)' },
+            ].map(opt => (
+              <button
+                key={opt.total}
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setWideModalOpen(false)
+                  await recordDelivery({
+                    runsBatter: 0,
+                    isExtra: true,
+                    extraType: 'wide',
+                    extraRuns: opt.extraRuns,
+                    isWicket: false,
+                  })
+                }}
+                className="flex flex-col items-center justify-center rounded-2xl border border-sand bg-white p-3 text-center shadow-xs transition hover:bg-amber-50 active:scale-95 cursor-pointer text-bark"
+              >
+                <span className="text-base font-bold text-amber-900">{opt.label}</span>
+                <span className="text-[10px] text-bark-soft mt-0.5">{opt.sub}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="pt-2 border-t border-sand flex justify-end">
+            <button
+              type="button"
+              className="btn-outline btn-sm"
+              onClick={() => setWideModalOpen(false)}
+            >
+              Cancel
             </button>
           </div>
         </div>

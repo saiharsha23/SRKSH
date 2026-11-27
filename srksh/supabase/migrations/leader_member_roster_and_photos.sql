@@ -178,3 +178,4 @@ create policy "media member update" on storage.objects for update
 drop policy if exists "media member delete" on storage.objects;
 create policy "media member delete" on storage.objects for delete
   using (bucket_id = 'srksh-media');
+
