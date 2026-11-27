@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useTransition } from 'react'
 import { Link } from 'react-router-dom'
-import { Award, CheckCircle2, ChevronRight, RefreshCw, UserCheck, Users, ShieldAlert, Sparkles, MessageSquare, ArrowLeft } from 'lucide-react'
+import { Award, CheckCircle2, ChevronRight, RefreshCw, RotateCcw, UserCheck, Users, ShieldAlert, Sparkles, MessageSquare, ArrowLeft } from 'lucide-react'
 import { supabase, imageUrl } from '../lib/supabase'
 import type { Judge, LogoScore, Team } from '../types'
 import { useToast } from '../components/ui'
@@ -258,6 +258,48 @@ export default function JudgePortal() {
     }
   }
 
+  async function handleResetScore() {
+    if (!activeJudgeId || !selectedTeamId) return
+    const teamName = selectedTeam?.name || 'this team'
+
+    if (!confirm(`Are you sure you want to reset and clear your score for ${teamName}? This team will return to "Not Scored".`)) {
+      return
+    }
+
+    setSaving(true)
+    try {
+      const { error } = await supabase
+        .from('logo_presentation_scores')
+        .delete()
+        .eq('team_id', selectedTeamId)
+        .eq('judge_id', activeJudgeId)
+
+      if (error) throw error
+
+      setScores(prev => {
+        const copy = { ...prev }
+        delete copy[selectedTeamId]
+        return copy
+      })
+
+      // Reset marks to starter defaults
+      setTeamworkMarks(0)
+      setVivaMarks(0)
+      setVideoMarks(0)
+      setPresentationMarks(0)
+      setDesignMarks(0)
+      setNotes('')
+
+      toast('success', `Score reset for ${teamName}.`)
+    } catch (err: unknown) {
+      console.error('Error resetting score:', err)
+      const msg = err instanceof Error ? err.message : 'Failed to reset score.'
+      toast('error', msg)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   function setCriterionScore(id: CriteriaConfig['id'], val: number) {
     const clamped = Math.max(0, Math.min(10, Math.round(val * 10) / 10))
     switch (id) {
@@ -480,10 +522,20 @@ export default function JudgePortal() {
               </div>
             </div>
 
-            {currentTeamHasScore && (
-              <div className="mt-3 flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 border border-emerald-200/60">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>Score already recorded. You can adjust and tap <b>Update</b> anytime.</span>
+            {currentTeamHasScore && selectedTeamId && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800 border border-emerald-200/60">
+                <div className="flex items-center gap-1.5 font-medium">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>Score recorded ({scores[selectedTeamId]?.total_score}/50)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetScore}
+                  disabled={saving}
+                  className="flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 hover:text-red-700 active:scale-95 transition"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset Score
+                </button>
               </div>
             )}
           </div>
@@ -597,7 +649,20 @@ export default function JudgePortal() {
       {/* Floating Bottom Action Bar */}
       {selectedTeam && (
         <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-sand bg-white/95 px-4 py-3 shadow-lg backdrop-blur-md">
-          <div className="mx-auto flex max-w-xl items-center gap-2.5">
+          <div className="mx-auto flex max-w-xl items-center gap-2">
+            {currentTeamHasScore && (
+              <button
+                type="button"
+                onClick={handleResetScore}
+                disabled={saving}
+                className="flex items-center justify-center gap-1 rounded-xl border border-red-200 bg-red-50/70 px-3 py-3 text-xs font-bold text-red-700 hover:bg-red-100 active:scale-[0.98] disabled:opacity-60 transition shrink-0"
+                title="Reset this score"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span className="hidden sm:inline">Reset</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => handleSaveScore(false)}

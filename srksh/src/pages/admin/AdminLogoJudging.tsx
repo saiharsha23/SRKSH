@@ -12,6 +12,7 @@ import {
   Medal,
   Plus,
   RefreshCw,
+  RotateCcw,
   Share2,
   Sparkles,
   Trash2,
@@ -321,6 +322,28 @@ export default function AdminLogoJudging() {
       toast('success', `Deleted "${j.name}".`)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to delete judge.'
+      toast('error', msg)
+    }
+  }
+
+  async function handleResetScoreAsAdmin(scoreId: string, teamName: string, judgeName: string) {
+    if (!confirm(`Are you sure you want to reset and delete ${judgeName}'s score for "${teamName}"?`)) {
+      return
+    }
+
+    try {
+      const { error } = await supabase
+        .from('logo_presentation_scores')
+        .delete()
+        .eq('id', scoreId)
+
+      if (error) throw error
+
+      setScores(prev => prev.filter(s => s.id !== scoreId))
+      setSelectedScore(null)
+      toast('success', `Reset score for ${teamName} by ${judgeName}.`)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to reset score.'
       toast('error', msg)
     }
   }
@@ -857,12 +880,21 @@ export default function AdminLogoJudging() {
               </div>
             )}
 
-            <button
-              onClick={() => setSelectedScore(null)}
-              className="mt-5 w-full rounded-xl bg-sand-soft py-2.5 text-xs font-bold text-bark hover:bg-sand transition"
-            >
-              Close
-            </button>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => handleResetScoreAsAdmin(selectedScore.score.id, selectedScore.team.name, selectedScore.judge.name)}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50/70 py-2.5 px-3 text-xs font-bold text-red-700 hover:bg-red-100 transition active:scale-95"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset Score
+              </button>
+              <button
+                onClick={() => setSelectedScore(null)}
+                className="flex-1 rounded-xl bg-sand-soft py-2.5 text-xs font-bold text-bark hover:bg-sand transition"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
