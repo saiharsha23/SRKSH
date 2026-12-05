@@ -797,19 +797,19 @@ export function normalizeLiveState(match: SportMatch, kind: SportKind): LiveMatc
       ...d.live_state,
       events: d.live_state.events ?? [],
     }
-    // Upgrade legacy single-match state that was initialized with decidingSetPoints (15) to points_per_set (25)
+    // Upgrade legacy single-match state that was initialized with 15 pts to 25 pts
     if (
       cfg.mode === 'sets' &&
       ls.best_of === 1 &&
       ls.sets &&
       ls.sets.length === 1 &&
-      ls.sets[0].target_points === cfg.defaultDecidingSetPoints &&
-      (ls.points_per_set ?? cfg.defaultPointsPerSet) > cfg.defaultDecidingSetPoints &&
+      ls.sets[0].target_points === 15 &&
       match.status !== 'completed'
     ) {
-      const target = ls.points_per_set ?? cfg.defaultPointsPerSet
+      const target = 25
       const s0 = ls.sets[0]
       const w = isSetWon(s0.team_a_points, s0.team_b_points, target, cfg.winByTwo)
+      ls.points_per_set = target
       ls.deciding_set_points = target
       ls.sets = [
         {

@@ -280,9 +280,21 @@ export default function SportScorerConsole({
       const curSet = sets[curIdx]
       if (!curSet) return
 
-      if (curSet.status === 'completed') {
-        toast('error', `${config.periodLabel} ${curSet.set_number} is completed. Switch to or start the next ${config.periodLabel.toLowerCase()}.`)
-        return
+      const isSingle = (nextState.best_of ?? config.defaultBestOf) === 1
+      if (isSingle && curSet.target_points === 15) {
+        curSet.target_points = 25
+        nextState.points_per_set = 25
+        nextState.deciding_set_points = 25
+        curSet.winner_side = null
+        curSet.status = 'live'
+      } else if (curSet.status === 'completed') {
+        if (isSingle) {
+          curSet.winner_side = null
+          curSet.status = 'live'
+        } else {
+          toast('error', `${config.periodLabel} ${curSet.set_number} is completed. Switch to or start the next ${config.periodLabel.toLowerCase()}.`)
+          return
+        }
       }
 
       if (side === 'a') curSet.team_a_points += action.pointsDelta
