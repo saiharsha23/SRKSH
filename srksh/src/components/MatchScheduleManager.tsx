@@ -648,7 +648,7 @@ export default function MatchScheduleManager({
                 >
                   <span className="text-base">🔄 Round Robin</span>
                   <p className="text-xs text-bark-soft mt-1">
-                    Every team plays each other. Ideal for small leagues (3–6 teams).
+                    Every team plays each other with mixed match order, balanced sides, and fair rest breaks.
                   </p>
                 </button>
 

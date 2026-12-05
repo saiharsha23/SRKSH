@@ -43,8 +43,13 @@ export function detectScoringType(sportName: string, category?: string | null): 
 type FixtureDraft = Omit<SportMatch, 'id' | 'created_at' | 'updated_at'>
 
 /**
- * Generates Round-Robin (League) matches using the standard Berger rotation algorithm.
- * Every participating team plays every other team once.
+ * Generates balanced, dispute-free Round-Robin (League) matches.
+ *
+ * Improvements over raw Berger order:
+ * 1. Mixes match order so the first team (e.g. teams[0]) does not always play first in every round.
+ * 2. Balances Team A / Team B sides fairly for every team.
+ * 3. Optimizes round and in-round match order so teams get fair rest breaks and
+ *    avoids back-to-back matches (0 back-to-backs for 5+ teams; evenly distributed when unavoidable for 3-4 teams).
  */
 export function generateRoundRobinFixtures(
   teams: Team[],
@@ -55,30 +60,227 @@ export function generateRoundRobinFixtures(
   if (teams.length < 2) return []
 
   const list: (Team | null)[] = [...teams]
-  // If odd number of teams, pad with null (represents a "BYE")
   if (list.length % 2 !== 0) {
     list.push(null)
   }
 
   const n = list.length
-  const rounds = n - 1
+  const totalRounds = n - 1
   const matchesPerRound = n / 2
+
+  // 1. Build base Berger rounds (each round has disjoint pairings)
+  const rawRounds: Array<Array<[Team, Team]>> = []
+  for (let r = 0; r < totalRounds; r++) {
+    const roundPairs: Array<[Team, Team]> = []
+    for (let m = 0; m < matchesPerRound; m++) {
+      const tA = list[m]
+      const tB = list[n - 1 - m]
+      if (!tA || !tB) continue
+      // Alternate fixed-slot side across rounds
+      if (m === 0 && r % 2 === 1) {
+        roundPairs.push([tB, tA])
+      } else {
+        roundPairs.push([tA, tB])
+      }
+    }
+    rawRounds.push(roundPairs)
+
+    const fixed = list[0]
+    const rotated = [fixed, list[n - 1], ...list.slice(1, n - 1)]
+    for (let i = 0; i < n; i++) {
+      list[i] = rotated[i]
+    }
+  }
+
+  // Helper: generate all permutations of small array (for rounds with <= 4 matches, max 24 perms;
+  // for larger rounds >= 5 matches, generate rotated + reversed + interleaved candidate orderings)
+  function getOrderCandidates(pairs: Array<[Team, Team]>): Array<Array<[Team, Team]>> {
+    if (pairs.length <= 1) return [pairs]
+    if (pairs.length <= 4) {
+      const results: Array<Array<[Team, Team]>> = []
+      const used = new Array<boolean>(pairs.length).fill(false)
+      const cur: Array<[Team, Team]> = []
+      const bt = () => {
+        if (cur.length === pairs.length) {
+          results.push([...cur])
+          return
+        }
+        for (let i = 0; i < pairs.length; i++) {
+          if (used[i]) continue
+          used[i] = true
+          cur.push(pairs[i])
+          bt()
+          cur.pop()
+          used[i] = false
+        }
+      }
+      bt()
+      return results
+    }
+    // For 10+ teams (5+ matches per round), rotations + reversals give rich disjoint starts
+    const cands: Array<Array<[Team, Team]>> = []
+    for (let shift = 0; shift < pairs.length; shift++) {
+      const rot = [...pairs.slice(shift), ...pairs.slice(0, shift)]
+      cands.push(rot)
+      cands.push([...rot].reverse())
+    }
+    return cands
+  }
+
+  // Score a partial or full sequence of rounds for fairness & dispute-free breaks
+  function scoreSchedule(orderedRounds: Array<Array<[Team, Team]>>): number {
+    const lastIdx = new Map<string, number>()
+    const b2bCount = new Map<string, number>()
+    const gapsByTeam = new Map<string, number[]>()
+    const firstSlotCount = new Map<string, number>()
+    const slotCount = new Map<string, number>()
+
+    let matchIdx = 0
+    for (let r = 0; r < orderedRounds.length; r++) {
+      const rMatches = orderedRounds[r]
+      for (let m = 0; m < rMatches.length; m++) {
+        const [a, b] = rMatches[m]
+        if (m === 0) {
+          firstSlotCount.set(a.id, (firstSlotCount.get(a.id) ?? 0) + 1)
+          firstSlotCount.set(b.id, (firstSlotCount.get(b.id) ?? 0) + 1)
+        }
+        const keyA = `${a.id}:${m}`
+        const keyB = `${b.id}:${m}`
+        slotCount.set(keyA, (slotCount.get(keyA) ?? 0) + 1)
+        slotCount.set(keyB, (slotCount.get(keyB) ?? 0) + 1)
+        for (const t of [a, b]) {
+          const prev = lastIdx.get(t.id)
+          if (prev !== undefined) {
+            const gap = matchIdx - prev - 1 // 0 means back-to-back!
+            if (gap === 0) {
+              b2bCount.set(t.id, (b2bCount.get(t.id) ?? 0) + 1)
+            }
+            const arr = gapsByTeam.get(t.id) ?? []
+            arr.push(gap)
+            gapsByTeam.set(t.id, arr)
+          }
+          lastIdx.set(t.id, matchIdx)
+        }
+        matchIdx++
+      }
+    }
+
+    let totalB2B = 0
+    let maxB2B = 0
+    for (const c of b2bCount.values()) {
+      totalB2B += c
+      if (c > maxB2B) maxB2B = c
+    }
+
+    let minGap = Infinity
+    let maxGap = 0
+    let gapSpreadSum = 0
+    for (const gaps of gapsByTeam.values()) {
+      const tMin = Math.min(...gaps)
+      const tMax = Math.max(...gaps)
+      if (tMin < minGap) minGap = tMin
+      if (tMax > maxGap) maxGap = tMax
+      gapSpreadSum += tMax - tMin
+    }
+    if (minGap === Infinity) minGap = 0
+
+    let maxFirstSlot = 0
+    for (const c of firstSlotCount.values()) {
+      if (c > maxFirstSlot) maxFirstSlot = c
+    }
+
+    let maxSlotRepeat = 0
+    let slotVar = 0
+    for (const c of slotCount.values()) {
+      if (c > maxSlotRepeat) maxSlotRepeat = c
+      slotVar += c * c
+    }
+
+    return (
+      maxB2B * 50000 +
+      totalB2B * 10000 +
+      (maxGap - minGap) * 1500 +
+      gapSpreadSum * 300 +
+      maxFirstSlot * 900 +
+      maxSlotRepeat * 300 +
+      slotVar * 50
+    )
+  }
+
+  // 2. Beam search over round order & in-round match order
+  const roundCandidates = rawRounds.map(getOrderCandidates)
+  interface BeamNode {
+    used: boolean[]
+    rounds: Array<Array<[Team, Team]>>
+    score: number
+  }
+
+  let beam: BeamNode[] = []
+  // Seed with every starting round & its candidate orderings (preferring mixed starts)
+  for (let r = 0; r < rawRounds.length; r++) {
+    for (const ord of roundCandidates[r]) {
+      const used = new Array<boolean>(rawRounds.length).fill(false)
+      used[r] = true
+      const nodeRounds = [ord]
+      beam.push({
+        used,
+        rounds: nodeRounds,
+        score: scoreSchedule(nodeRounds),
+      })
+    }
+  }
+  beam.sort((a, b) => a.score - b.score)
+  beam = beam.slice(0, 120)
+
+  for (let step = 1; step < rawRounds.length; step++) {
+    const nextBeam: BeamNode[] = []
+    for (const node of beam) {
+      for (let r = 0; r < rawRounds.length; r++) {
+        if (node.used[r]) continue
+        for (const ord of roundCandidates[r]) {
+          const nextUsed = [...node.used]
+          nextUsed[r] = true
+          const nextRounds = [...node.rounds, ord]
+          nextBeam.push({
+            used: nextUsed,
+            rounds: nextRounds,
+            score: scoreSchedule(nextRounds),
+          })
+        }
+      }
+    }
+    nextBeam.sort((a, b) => a.score - b.score)
+    beam = nextBeam.slice(0, 120)
+  }
+
+  const bestRounds = beam[0]?.rounds ?? rawRounds
+
+  // 3. Balance Team A vs Team B sides fairly across the finalized match sequence
+  const sideACount = new Map<string, number>()
+  const sideBCount = new Map<string, number>()
   const fixtures: FixtureDraft[] = []
   let matchCounter = 1
 
-  for (let r = 0; r < rounds; r++) {
-    for (let m = 0; m < matchesPerRound; m++) {
-      const teamA = list[m]
-      const teamB = list[n - 1 - m]
+  bestRounds.forEach((roundMatches, rIdx) => {
+    roundMatches.forEach(([t1, t2]) => {
+      const a1 = sideACount.get(t1.id) ?? 0
+      const b1 = sideBCount.get(t1.id) ?? 0
+      const a2 = sideACount.get(t2.id) ?? 0
+      const b2 = sideBCount.get(t2.id) ?? 0
 
-      // Ignore BYE matches
-      if (!teamA || !teamB) continue
+      // Choose orientation that minimizes |sideA - sideB| imbalance
+      const keepScore = Math.abs(a1 + 1 - b1) + Math.abs(a2 - (b2 + 1))
+      const swapScore = Math.abs(a1 - (b1 + 1)) + Math.abs(a2 + 1 - b2)
+      const [teamA, teamB] = swapScore < keepScore ? [t2, t1] : [t1, t2]
+
+      sideACount.set(teamA.id, (sideACount.get(teamA.id) ?? 0) + 1)
+      sideBCount.set(teamB.id, (sideBCount.get(teamB.id) ?? 0) + 1)
 
       fixtures.push({
         sport_id: sportId,
         team_a_id: teamA.id,
         team_b_id: teamB.id,
-        round_name: `Round ${r + 1}`,
+        round_name: `Round ${rIdx + 1}`,
         match_number: matchCounter++,
         scheduled_date: null,
         scheduled_time: null,
@@ -87,15 +289,8 @@ export function generateRoundRobinFixtures(
         winner_team_id: null,
         score_data: { scoring_type: scoringType },
       })
-    }
-
-    // Rotate elements, keeping list[0] fixed (Berger table rotation)
-    const fixed = list[0]
-    const rotated = [fixed, list[n - 1], ...list.slice(1, n - 1)]
-    for (let i = 0; i < n; i++) {
-      list[i] = rotated[i]
-    }
-  }
+    })
+  })
 
   return fixtures
 }
@@ -347,31 +542,44 @@ export function formatMatchScoreDisplay(
     const sA = d.team_a_sets
     const sB = d.team_b_sets
     const liveSets = d.live_state?.sets ?? []
+    const isSingleMatch = d.live_state?.best_of === 1
     const currentSet = liveSets.find(s => s.status === 'live') ?? liveSets[Math.max(0, (d.live_state?.current_period ?? 1) - 1)]
 
-    if (match.status === 'live' && currentSet) {
-      const setsWonA = sA != null && sA !== '' ? `${sA}` : '0'
-      const setsWonB = sB != null && sB !== '' ? `${sB}` : '0'
-      aScore = `${setsWonA} (${currentSet.team_a_points})`
-      bScore = `${setsWonB} (${currentSet.team_b_points})`
-    } else {
-      if (sA != null && sA !== '') aScore = `${sA} ${Number(sA) === 1 ? 'set' : 'sets'}`
-      if (sB != null && sB !== '') bScore = `${sB} ${Number(sB) === 1 ? 'set' : 'sets'}`
-    }
-
-    if (d.set_scores && d.set_scores.length > 0) {
-      const validSets = d.set_scores.filter(Boolean).join(', ')
-      if (validSets) {
-        defaultSummary = winner
-          ? `${winner.name} won (${validSets})`
-          : match.status === 'live' && currentSet
-          ? `Set ${currentSet.set_number} Live: ${currentSet.team_a_points}-${currentSet.team_b_points} · Sets: ${validSets}`
-          : validSets
+    if (isSingleMatch && currentSet) {
+      aScore = `${currentSet.team_a_points} pts`
+      bScore = `${currentSet.team_b_points} pts`
+      if (winner) {
+        const wPts = winner.id === teamA?.id ? currentSet.team_a_points : currentSet.team_b_points
+        const lPts = winner.id === teamA?.id ? currentSet.team_b_points : currentSet.team_a_points
+        defaultSummary = `${winner.name} won ${wPts}-${lPts}`
+      } else if (match.status === 'live') {
+        defaultSummary = `Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
       }
-    } else if (match.status === 'live' && currentSet) {
-      defaultSummary = `Set ${currentSet.set_number} Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
-    } else if (winner) {
-      defaultSummary = `${winner.name} won`
+    } else {
+      if (match.status === 'live' && currentSet) {
+        const setsWonA = sA != null && sA !== '' ? `${sA}` : '0'
+        const setsWonB = sB != null && sB !== '' ? `${sB}` : '0'
+        aScore = `${setsWonA} (${currentSet.team_a_points})`
+        bScore = `${setsWonB} (${currentSet.team_b_points})`
+      } else {
+        if (sA != null && sA !== '') aScore = `${sA} ${Number(sA) === 1 ? 'set' : 'sets'}`
+        if (sB != null && sB !== '') bScore = `${sB} ${Number(sB) === 1 ? 'set' : 'sets'}`
+      }
+
+      if (d.set_scores && d.set_scores.length > 0) {
+        const validSets = d.set_scores.filter(Boolean).join(', ')
+        if (validSets) {
+          defaultSummary = winner
+            ? `${winner.name} won (${validSets})`
+            : match.status === 'live' && currentSet
+            ? `Set ${currentSet.set_number} Live: ${currentSet.team_a_points}-${currentSet.team_b_points} · Sets: ${validSets}`
+            : validSets
+        }
+      } else if (match.status === 'live' && currentSet) {
+        defaultSummary = `Set ${currentSet.set_number} Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
+      } else if (winner) {
+        defaultSummary = `${winner.name} won`
+      }
     }
   } else {
     // points / generic

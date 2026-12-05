@@ -244,6 +244,8 @@ export default function SportLiveScorecard({
 
   const sets = liveState.sets ?? []
   const periods = liveState.period_scores ?? []
+  const isSingleMatchPoints =
+    config.mode === 'sets' && (liveState.best_of ?? config.defaultBestOf) === 1
   const actionMap = useMemo(() => new Map(config.actions.map(a => [a.type, a])), [config.actions])
 
   const svgWidth = 620
@@ -352,7 +354,7 @@ export default function SportLiveScorecard({
                     )}
                   </div>
 
-                  {config.mode === 'sets' ? (
+                  {config.mode === 'sets' && !isSingleMatchPoints ? (
                     <div className="flex items-baseline gap-2.5 mt-0.5">
                       <span className="font-sans text-4xl sm:text-5xl font-black tracking-tight text-[#2dd4bf]">
                         {situation.setsWonA}
@@ -369,7 +371,9 @@ export default function SportLiveScorecard({
                   ) : (
                     <div className="flex items-baseline gap-2 mt-0.5">
                       <span className="font-sans text-4xl sm:text-5xl font-black tracking-tight text-[#2dd4bf]">
-                        {situation.totalScoreA}
+                        {isSingleMatchPoints
+                          ? situation.currentSet?.team_a_points ?? situation.totalScoreA
+                          : situation.totalScoreA}
                       </span>
                       <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                         {config.scoringType === 'football' ? 'Goals' : 'Points'}
@@ -382,28 +386,36 @@ export default function SportLiveScorecard({
               {/* Center VS & Set/Period Pills */}
               <div className="flex flex-col items-center justify-center text-center px-2">
                 <span className="rounded-full bg-slate-800 border border-slate-700 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-slate-300">
-                  {config.mode === 'sets' && situation.currentSet
+                  {isSingleMatchPoints
+                    ? 'Single Match'
+                    : config.mode === 'sets' && situation.currentSet
                     ? `${config.periodLabel} ${situation.currentSet.set_number}`
                     : liveState.phase_text || config.label}
                 </span>
 
-                {config.mode === 'sets' && sets.length > 0 && (
-                  <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-                    {sets
-                      .filter(s => s.status !== 'upcoming' || s.team_a_points > 0 || s.team_b_points > 0)
-                      .map(s => (
-                        <span
-                          key={s.set_number}
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                            s.status === 'live'
-                              ? 'bg-red-500/20 text-red-200 border border-red-400/40'
-                              : 'bg-slate-800 text-slate-300 border border-slate-700'
-                          }`}
-                        >
-                          {s.team_a_points}-{s.team_b_points}
-                        </span>
-                      ))}
-                  </div>
+                {isSingleMatchPoints ? (
+                  <span className="mt-2 rounded-md bg-slate-800 text-slate-300 border border-slate-700 px-2.5 py-0.5 text-[11px] font-bold">
+                    Target: {situation.currentSet?.target_points ?? liveState.points_per_set ?? config.defaultPointsPerSet} pts
+                  </span>
+                ) : (
+                  config.mode === 'sets' && sets.length > 0 && (
+                    <div className="mt-2 flex flex-wrap justify-center gap-1.5">
+                      {sets
+                        .filter(s => s.status !== 'upcoming' || s.team_a_points > 0 || s.team_b_points > 0)
+                        .map(s => (
+                          <span
+                            key={s.set_number}
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                              s.status === 'live'
+                                ? 'bg-red-500/20 text-red-200 border border-red-400/40'
+                                : 'bg-slate-800 text-slate-300 border border-slate-700'
+                            }`}
+                          >
+                            {s.team_a_points}-{s.team_b_points}
+                          </span>
+                        ))}
+                    </div>
+                  )
                 )}
 
                 {config.scoringType === 'football' &&
@@ -444,7 +456,7 @@ export default function SportLiveScorecard({
                     </h3>
                   </div>
 
-                  {config.mode === 'sets' ? (
+                  {config.mode === 'sets' && !isSingleMatchPoints ? (
                     <div className="flex items-baseline gap-2.5 mt-0.5 md:justify-end">
                       {situation.currentSet && (
                         <span className="mr-1 rounded-lg bg-slate-800/90 border border-slate-700 px-2.5 py-0.5 text-lg font-extrabold text-white">
@@ -461,7 +473,9 @@ export default function SportLiveScorecard({
                   ) : (
                     <div className="flex items-baseline gap-2 mt-0.5 md:justify-end">
                       <span className="font-sans text-4xl sm:text-5xl font-black tracking-tight text-[#2dd4bf]">
-                        {situation.totalScoreB}
+                        {isSingleMatchPoints
+                          ? situation.currentSet?.team_b_points ?? situation.totalScoreB
+                          : situation.totalScoreB}
                       </span>
                       <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                         {config.scoringType === 'football' ? 'Goals' : 'Points'}
@@ -524,10 +538,16 @@ export default function SportLiveScorecard({
                 <div className="rounded-3xl border border-sand bg-white p-4 shadow-soft overflow-x-auto">
                   <div className="flex items-center justify-between mb-2.5">
                     <h4 className="font-serif text-sm font-bold text-bark">
-                      {config.mode === 'sets' ? `${config.periodLabel}-by-${config.periodLabel} Scoreboard` : `${config.periodLabel} Breakdown`}
+                      {isSingleMatchPoints
+                        ? 'Match Scoreboard'
+                        : config.mode === 'sets'
+                        ? `${config.periodLabel}-by-${config.periodLabel} Scoreboard`
+                        : `${config.periodLabel} Breakdown`}
                     </h4>
                     <span className="text-[11px] font-semibold text-bark-soft">
-                      {config.mode === 'sets'
+                      {isSingleMatchPoints
+                        ? `Single Match (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
+                        : config.mode === 'sets'
                         ? `Best of ${liveState.best_of ?? config.defaultBestOf} (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
                         : `${periods.length} ${config.periodLabel}s`}
                     </span>
@@ -545,7 +565,7 @@ export default function SportLiveScorecard({
                                   s.status === 'live' ? 'text-red-600 font-bold' : ''
                                 }`}
                               >
-                                S{s.set_number}
+                                {isSingleMatchPoints ? 'Match' : `S${s.set_number}`}
                                 {s.status === 'live' ? '●' : ''}
                               </th>
                             ))
@@ -562,7 +582,7 @@ export default function SportLiveScorecard({
                               </th>
                             ))}
                         <th className="px-2.5 py-2 text-right font-bold text-bark">
-                          {config.mode === 'sets' ? 'Sets' : 'Total'}
+                          {isSingleMatchPoints ? 'Points' : config.mode === 'sets' ? 'Sets' : 'Total'}
                         </th>
                       </tr>
                     </thead>
@@ -598,7 +618,11 @@ export default function SportLiveScorecard({
                               </td>
                             ))}
                         <td className="px-2.5 py-2.5 text-right font-serif text-base font-black text-terracotta-deep">
-                          {config.mode === 'sets' ? situation.setsWonA : situation.totalScoreA}
+                          {isSingleMatchPoints
+                            ? situation.totalScoreA
+                            : config.mode === 'sets'
+                            ? situation.setsWonA
+                            : situation.totalScoreA}
                         </td>
                       </tr>
                       <tr>
@@ -632,7 +656,11 @@ export default function SportLiveScorecard({
                               </td>
                             ))}
                         <td className="px-2.5 py-2.5 text-right font-serif text-base font-black text-terracotta-deep">
-                          {config.mode === 'sets' ? situation.setsWonB : situation.totalScoreB}
+                          {isSingleMatchPoints
+                            ? situation.totalScoreB
+                            : config.mode === 'sets'
+                            ? situation.setsWonB
+                            : situation.totalScoreB}
                         </td>
                       </tr>
                     </tbody>
@@ -920,7 +948,11 @@ export default function SportLiveScorecard({
                   <ColourDot colour={teamA?.colour} />
                   <span>{teamA?.name ?? 'Team A'}</span>
                   <span className="font-serif font-black text-terracotta-deep">
-                    {config.mode === 'sets' ? `${situation.setsWonA} sets` : situation.totalScoreA}
+                    {isSingleMatchPoints
+                      ? `${situation.totalScoreA} pts`
+                      : config.mode === 'sets'
+                      ? `${situation.setsWonA} sets`
+                      : situation.totalScoreA}
                   </span>
                 </button>
 
@@ -936,7 +968,11 @@ export default function SportLiveScorecard({
                   <ColourDot colour={teamB?.colour} />
                   <span>{teamB?.name ?? 'Team B'}</span>
                   <span className="font-serif font-black text-terracotta-deep">
-                    {config.mode === 'sets' ? `${situation.setsWonB} sets` : situation.totalScoreB}
+                    {isSingleMatchPoints
+                      ? `${situation.totalScoreB} pts`
+                      : config.mode === 'sets'
+                      ? `${situation.setsWonB} sets`
+                      : situation.totalScoreB}
                   </span>
                 </button>
               </div>
@@ -1295,7 +1331,9 @@ export default function SportLiveScorecard({
                   <span className="text-bark-soft block text-[11px] uppercase">Sport & Format</span>
                   <p className="font-bold text-bark mt-1">
                     {config.emoji} {resolvedSportName} ·{' '}
-                    {config.mode === 'sets'
+                    {isSingleMatchPoints
+                      ? `Single Match (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
+                      : config.mode === 'sets'
                       ? `Best of ${liveState.best_of ?? config.defaultBestOf} ${config.periodLabel}s (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
                       : `${periods.length} ${config.periodLabel}s`}
                   </p>

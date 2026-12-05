@@ -136,6 +136,9 @@ export default function SportScorerConsole({
     [liveState, match, config, teamA, teamB]
   )
 
+  const isSingleMatchPoints =
+    config.mode === 'sets' && (liveState.best_of ?? config.defaultBestOf) === 1
+
   const playerStats = useMemo(
     () => calculatePlayerStatsFromEvents(liveState.events ?? [], config, teamA, teamB),
     [liveState.events, config, teamA, teamB]
@@ -470,9 +473,10 @@ export default function SportScorerConsole({
 
   function openFinishDialogWithDefaults(stateArg: LiveMatchState = liveState) {
     const sit = calculateMatchSituation(stateArg, match, config, teamA, teamB)
+    const singleMatch = config.mode === 'sets' && (stateArg.best_of ?? config.defaultBestOf) === 1
     let wId = ''
     let sum = ''
-    if (config.mode === 'sets') {
+    if (config.mode === 'sets' && !singleMatch) {
       const setStr = (stateArg.sets ?? [])
         .filter(s => s.status !== 'upcoming' || s.team_a_points > 0 || s.team_b_points > 0)
         .map(s => `${s.team_a_points}-${s.team_b_points}`)
@@ -556,19 +560,19 @@ export default function SportScorerConsole({
 
           {config.mode === 'sets' ? (
             <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-sand bg-cream/40 p-4">
-              <Field label="Match Format (Best of Sets)">
+              <Field label="Match Format">
                 <select
                   className="input"
                   value={bestOf}
                   onChange={e => setBestOf(Number(e.target.value))}
                 >
-                  <option value={1}>1 Set (Single Set)</option>
+                  <option value={1}>Single Match (No Sets · Points Only)</option>
                   <option value={3}>Best of 3 {config.periodLabel}s</option>
                   <option value={5}>Best of 5 {config.periodLabel}s</option>
                 </select>
               </Field>
 
-              <Field label={`Points per ${config.periodLabel}`}>
+              <Field label={bestOf === 1 ? 'Target Points to Win' : `Points per ${config.periodLabel}`}>
                 <input
                   type="number"
                   min={1}
@@ -578,15 +582,17 @@ export default function SportScorerConsole({
                 />
               </Field>
 
-              <Field label={`Deciding ${config.periodLabel} Points`}>
-                <input
-                  type="number"
-                  min={1}
-                  className="input"
-                  value={decidingSetPoints}
-                  onChange={e => setDecidingSetPoints(Math.max(1, Number(e.target.value) || 15))}
-                />
-              </Field>
+              {bestOf > 1 && (
+                <Field label={`Deciding ${config.periodLabel} Points`}>
+                  <input
+                    type="number"
+                    min={1}
+                    className="input"
+                    value={decidingSetPoints}
+                    onChange={e => setDecidingSetPoints(Math.max(1, Number(e.target.value) || 15))}
+                  />
+                </Field>
+              )}
 
               {config.hasServe && (
                 <Field label="First Serve">
@@ -701,9 +707,13 @@ export default function SportScorerConsole({
                 </div>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="font-sans text-3xl sm:text-4xl font-black text-[#2dd4bf]">
-                    {config.mode === 'sets' ? situation.setsWonA : situation.totalScoreA}
+                    {isSingleMatchPoints
+                      ? situation.currentSet?.team_a_points ?? situation.totalScoreA
+                      : config.mode === 'sets'
+                      ? situation.setsWonA
+                      : situation.totalScoreA}
                   </span>
-                  {config.mode === 'sets' && situation.currentSet && (
+                  {config.mode === 'sets' && !isSingleMatchPoints && situation.currentSet && (
                     <span className="rounded-lg bg-slate-800 px-2.5 py-0.5 text-xl font-black text-white">
                       {situation.currentSet.team_a_points}
                     </span>
@@ -713,7 +723,9 @@ export default function SportScorerConsole({
 
               <div className="text-center">
                 <span className="rounded-full bg-slate-800 px-2.5 py-1 text-[10px] font-bold uppercase text-amber-300">
-                  {config.mode === 'sets' && situation.currentSet
+                  {isSingleMatchPoints
+                    ? 'Single Match'
+                    : config.mode === 'sets' && situation.currentSet
                     ? `${config.periodLabel} ${situation.currentSet.set_number}`
                     : liveState.phase_text}
                 </span>
@@ -730,13 +742,17 @@ export default function SportScorerConsole({
                   <ColourDot colour={teamB?.colour} />
                 </div>
                 <div className="mt-1 flex items-baseline justify-end gap-2">
-                  {config.mode === 'sets' && situation.currentSet && (
+                  {config.mode === 'sets' && !isSingleMatchPoints && situation.currentSet && (
                     <span className="rounded-lg bg-slate-800 px-2.5 py-0.5 text-xl font-black text-white">
                       {situation.currentSet.team_b_points}
                     </span>
                   )}
                   <span className="font-sans text-3xl sm:text-4xl font-black text-[#2dd4bf]">
-                    {config.mode === 'sets' ? situation.setsWonB : situation.totalScoreB}
+                    {isSingleMatchPoints
+                      ? situation.currentSet?.team_b_points ?? situation.totalScoreB
+                      : config.mode === 'sets'
+                      ? situation.setsWonB
+                      : situation.totalScoreB}
                   </span>
                 </div>
               </div>
@@ -764,7 +780,9 @@ export default function SportScorerConsole({
                           : 'bg-white text-bark hover:bg-sand/50'
                       }`}
                     >
-                      S{s.set_number}: {s.team_a_points}-{s.team_b_points}
+                      {isSingleMatchPoints
+                        ? `Match: ${s.team_a_points}-${s.team_b_points}`
+                        : `S${s.set_number}: ${s.team_a_points}-${s.team_b_points}`}
                     </button>
                   ))
                 : (liveState.period_scores ?? []).map(p => (
@@ -783,7 +801,7 @@ export default function SportScorerConsole({
                   ))}
             </div>
 
-            {config.mode === 'sets' && situation.currentSet?.status === 'live' && (
+            {config.mode === 'sets' && !isSingleMatchPoints && situation.currentSet?.status === 'live' && (
               <button
                 type="button"
                 disabled={busy}

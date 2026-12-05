@@ -803,6 +803,51 @@ export function normalizeLiveState(match: SportMatch, kind: SportKind): LiveMatc
       .map(parseSetScorePair)
       .filter((p): p is [number, number] => p !== null)
 
+    const isExplicitPoints =
+      d.scoring_type === 'points' &&
+      parsedSets.length === 0 &&
+      ((d.team_a_points !== undefined && d.team_a_points !== '') ||
+        (d.team_b_points !== undefined && d.team_b_points !== ''))
+
+    if (isExplicitPoints) {
+      const pA = Number(d.team_a_points) || 0
+      const pB = Number(d.team_b_points) || 0
+      const winner: 'a' | 'b' | null =
+        match.winner_team_id && match.winner_team_id === match.team_a_id
+          ? 'a'
+          : match.winner_team_id && match.winner_team_id === match.team_b_id
+          ? 'b'
+          : pA > pB
+          ? 'a'
+          : pB > pA
+          ? 'b'
+          : null
+      return {
+        sport_kind: kind,
+        best_of: 1,
+        points_per_set: cfg.defaultPointsPerSet,
+        deciding_set_points: cfg.defaultPointsPerSet,
+        period_label: 'Match',
+        total_periods: 1,
+        current_period: 1,
+        sets: [
+          {
+            set_number: 1,
+            team_a_points: pA,
+            team_b_points: pB,
+            winner_side: winner,
+            target_points: cfg.defaultPointsPerSet,
+            status: match.status === 'completed' ? 'completed' : 'live',
+          },
+        ],
+        serving_side: cfg.hasServe ? 'a' : null,
+        timeouts_a: 0,
+        timeouts_b: 0,
+        phase_text: match.status === 'completed' ? 'Full Time' : 'Single Match',
+        events: [],
+      }
+    }
+
     const bestOf = Math.max(cfg.defaultBestOf, parsedSets.length || cfg.defaultBestOf)
     const sets: SetDetail[] = Array.from({ length: bestOf }, (_, idx) => {
       const pair = parsedSets[idx]
@@ -954,11 +999,20 @@ export function calculateMatchSituation(
       }
     }
 
-    let situationText = `${config.label} · Best of ${state.best_of ?? config.defaultBestOf} ${config.periodLabel}s`
+    const isSingleMatch = (state.best_of ?? config.defaultBestOf) === 1
+    let situationText = isSingleMatch
+      ? `${config.label} · Single Match (${currentSet?.target_points ?? state.points_per_set ?? config.defaultPointsPerSet} pts)`
+      : `${config.label} · Best of ${state.best_of ?? config.defaultBestOf} ${config.periodLabel}s`
     if (match.status === 'completed') {
       situationText =
         match.score_data?.result_summary ||
-        (match.winner_team_id === teamA?.id
+        (isSingleMatch
+          ? match.winner_team_id === teamA?.id
+            ? `${nameA} won ${totalScoreA}-${totalScoreB}`
+            : match.winner_team_id === teamB?.id
+            ? `${nameB} won ${totalScoreB}-${totalScoreA}`
+            : 'Match Completed'
+          : match.winner_team_id === teamA?.id
           ? `${nameA} won ${setsWonA}-${setsWonB}`
           : match.winner_team_id === teamB?.id
           ? `${nameB} won ${setsWonB}-${setsWonA}`
@@ -968,14 +1022,19 @@ export function calculateMatchSituation(
     } else if (isMatchPointB) {
       situationText = `🏆 MATCH POINT — ${nameB}`
     } else if (isSetPointA) {
-      situationText = `🔥 ${config.periodLabel.toUpperCase()} POINT — ${nameA}`
+      situationText = isSingleMatch
+        ? `🏆 MATCH POINT — ${nameA}`
+        : `🔥 ${config.periodLabel.toUpperCase()} POINT — ${nameA}`
     } else if (isSetPointB) {
-      situationText = `🔥 ${config.periodLabel.toUpperCase()} POINT — ${nameB}`
+      situationText = isSingleMatch
+        ? `🏆 MATCH POINT — ${nameB}`
+        : `🔥 ${config.periodLabel.toUpperCase()} POINT — ${nameB}`
     } else if (currentSet && currentSet.status === 'live') {
       const diff = currentSet.team_a_points - currentSet.team_b_points
-      if (diff > 0) situationText = `${nameA} lead ${config.periodLabel} ${currentSet.set_number} by ${diff}`
-      else if (diff < 0) situationText = `${nameB} lead ${config.periodLabel} ${currentSet.set_number} by ${Math.abs(diff)}`
-      else situationText = `${config.periodLabel} ${currentSet.set_number} tied at ${currentSet.team_a_points}-${currentSet.team_b_points}`
+      const leadLabel = isSingleMatch ? 'match' : `${config.periodLabel} ${currentSet.set_number}`
+      if (diff > 0) situationText = `${nameA} lead ${leadLabel} by ${diff}`
+      else if (diff < 0) situationText = `${nameB} lead ${leadLabel} by ${Math.abs(diff)}`
+      else situationText = `${isSingleMatch ? 'Match' : `${config.periodLabel} ${currentSet.set_number}`} tied at ${currentSet.team_a_points}-${currentSet.team_b_points}`
     }
 
     // Win probability
