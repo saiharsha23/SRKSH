@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef } from 'react'
 import { Plus, Trophy, Sparkles, Trash2, Calendar, MapPin, Clock, Edit3, ArrowRight, TrendingUp } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type { Sport, Team, SportMatch, MatchStatus } from '../types'
@@ -60,6 +60,7 @@ export default function MatchScheduleManager({
   const [sportScorecardMatch, setSportScorecardMatch] = useState<SportMatch | null>(null)
   const [statsOpen, setStatsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const lastFirstMatchRef = useRef<[string, string] | null>(null)
 
   const isCricketSport =
     sport.name.toLowerCase().includes('cricket') || (sport as any).scoring_type === 'cricket'
@@ -101,6 +102,12 @@ export default function MatchScheduleManager({
 
     setBusy(true)
     try {
+      const currentFirst = sportMatches[0]
+      const avoidFirstPair: [string, string] | null =
+        currentFirst?.team_a_id && currentFirst?.team_b_id
+          ? [currentFirst.team_a_id, currentFirst.team_b_id]
+          : lastFirstMatchRef.current
+
       const scoringType = detectScoringType(sport.name, sport.category)
       const fixtures =
         generateFormat === 'round_robin'
@@ -108,18 +115,24 @@ export default function MatchScheduleManager({
               participatingTeams,
               sport.id,
               null,
-              scoringType
+              scoringType,
+              { avoidFirstPair }
             )
           : generateKnockoutFixtures(
               participatingTeams,
               sport.id,
               include3rdPlace,
               null,
-              scoringType
+              scoringType,
+              { avoidFirstPair }
             )
 
       if (!fixtures.length) {
         throw new Error('Not enough teams to generate schedule')
+      }
+
+      if (fixtures[0]?.team_a_id && fixtures[0]?.team_b_id) {
+        lastFirstMatchRef.current = [fixtures[0].team_a_id, fixtures[0].team_b_id]
       }
 
       // Delete existing matches for this sport first to replace
@@ -129,7 +142,7 @@ export default function MatchScheduleManager({
       const { error } = await supabase.from('sport_matches').insert(fixtures)
       if (error) throw error
 
-      toast('success', `Generated ${fixtures.length} matches successfully!`)
+      toast('success', `Generated ${fixtures.length} randomized matches!`)
       setGenerateOpen(false)
       onChanged()
     } catch (e) {
@@ -232,6 +245,10 @@ export default function MatchScheduleManager({
   async function handleClearAll() {
     setBusy(true)
     try {
+      const first = sportMatches[0]
+      if (first?.team_a_id && first?.team_b_id) {
+        lastFirstMatchRef.current = [first.team_a_id, first.team_b_id]
+      }
       const { error } = await supabase.from('sport_matches').delete().eq('sport_id', sport.id)
       if (error) throw error
       toast('success', 'All matches cleared.')
