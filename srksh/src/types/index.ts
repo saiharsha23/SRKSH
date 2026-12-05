@@ -25,6 +25,73 @@ export interface Placement { id: string; result_id: string; team_id: string; pla
 export type MatchStatus = 'scheduled' | 'live' | 'completed' | 'cancelled'
 export type ScoringType = 'cricket' | 'football' | 'sets' | 'points' | 'custom'
 
+export type SportKind =
+  | 'cricket'
+  | 'volleyball'
+  | 'badminton'
+  | 'table_tennis'
+  | 'tennis'
+  | 'throwball'
+  | 'football'
+  | 'hockey'
+  | 'kabaddi'
+  | 'basketball'
+  | 'kho_kho'
+  | 'tug_of_war'
+  | 'generic'
+
+export interface MatchEvent {
+  id: string
+  timestamp: string
+  period: number
+  period_label: string
+  team_id: string | null
+  team_side: 'a' | 'b'
+  player_name?: string | null
+  assist_name?: string | null
+  action_type: string
+  action_label: string
+  points_delta: number
+  score_a_after: number
+  score_b_after: number
+  commentary: string
+}
+
+export interface SetDetail {
+  set_number: number
+  team_a_points: number
+  team_b_points: number
+  winner_side?: 'a' | 'b' | null
+  target_points: number
+  status: 'upcoming' | 'live' | 'completed'
+}
+
+export interface PeriodScore {
+  period: number
+  label: string
+  team_a: number
+  team_b: number
+}
+
+export interface LiveMatchState {
+  sport_kind: SportKind
+  best_of?: number
+  points_per_set?: number
+  deciding_set_points?: number
+  period_label?: string
+  total_periods?: number
+  current_period: number
+  sets?: SetDetail[]
+  serving_side?: 'a' | 'b' | null
+  timeouts_a?: number
+  timeouts_b?: number
+  period_scores?: PeriodScore[]
+  active_players_a?: string[]
+  active_players_b?: string[]
+  phase_text?: string | null
+  events: MatchEvent[]
+}
+
 export interface MatchScoreData {
   scoring_type?: ScoringType
   // Cricket
@@ -43,6 +110,8 @@ export interface MatchScoreData {
   // Points / Raids (Kabaddi, Basketball, Tug of war)
   team_a_points?: number | string
   team_b_points?: number | string
+  // Live rich scorecard state (Volleyball & all non-cricket sports)
+  live_state?: LiveMatchState
   // Common
   result_summary?: string | null
   player_of_match?: string | null

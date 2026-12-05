@@ -8,6 +8,9 @@ import { Badge, ColourDot, EmptyState, Img } from './ui'
 import { formatMatchScoreDisplay } from '../lib/tournament'
 import CricketLiveScorecard from './CricketLiveScorecard'
 import CricketTournamentStats from './CricketTournamentStats'
+import SportLiveScorecard from './SportLiveScorecard'
+import SportTournamentStats from './SportTournamentStats'
+import { detectSportKind, getSportConfig, subscribeLiveMatchUpdates } from '../lib/sportScorecard'
 
 export function TeamCard({ team, row }: { team: Team; row?: LeaderRow }) {
   const [open, setOpen] = useState(false)
@@ -128,8 +131,13 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
       )
       .subscribe()
 
+    const unsubscribeBroadcast = subscribeLiveMatchUpdates(({ sportId }) => {
+      if (sportId === sport.id) void fetchLatestMatches()
+    })
+
     return () => {
       clearInterval(pollTimer)
+      unsubscribeBroadcast()
       void supabase.removeChannel(channel)
     }
   }, [sport.id])
@@ -157,6 +165,9 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
     m.score_data?.team_b_cricket != null ||
     Boolean((m.score_data as any)?.overs || (m.score_data as any)?.striker_name || (m.score_data as any)?.toss_choice)
 
+  const sportKind = detectSportKind(sport.name, sport.category)
+  const sportConfig = getSportConfig(sportKind)
+
   return (
     <article className={`overflow-hidden rounded-3xl p-6 shadow-soft ring-1 transition ${done ? 'bg-gradient-to-br from-saffron-soft/50 to-white ring-saffron/50' : 'bg-white/70 ring-sand'}`}>
       <header className="flex items-start gap-4">
@@ -182,11 +193,9 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
       {/* Live Match Notification Ribbon */}
       {liveMatches.length > 0 && (
         <div
-          onClick={() => isMatchCricket(liveMatches[0]) ? setViewingScorecardMatch(liveMatches[0]) : undefined}
-          className={`mt-4 flex items-center justify-between rounded-2xl bg-red-600 px-4 py-2.5 text-white shadow-md ${
-            isMatchCricket(liveMatches[0]) ? 'cursor-pointer hover:bg-red-700 transition' : ''
-          }`}
-          title={isMatchCricket(liveMatches[0]) ? 'Click to open Live Cricket Scorecard' : undefined}
+          onClick={() => setViewingScorecardMatch(liveMatches[0])}
+          className="mt-4 flex items-center justify-between rounded-2xl bg-red-600 px-4 py-2.5 text-white shadow-md cursor-pointer hover:bg-red-700 transition"
+          title={`Click to open Live ${sport.name} Scorecard`}
         >
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
             <span className="h-2.5 w-2.5 rounded-full bg-white animate-ping" />
@@ -195,7 +204,7 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
           <span className="text-xs font-medium">
             {teamName(liveMatches[0].team_a_id ?? '')?.name ?? 'TBD'} vs{' '}
             {teamName(liveMatches[0].team_b_id ?? '')?.name ?? 'TBD'}
-            {isMatchCricket(liveMatches[0]) && ' · View Scorecard ↗'}
+            {' · View Scorecard ↗'}
           </span>
         </div>
       )}
@@ -245,14 +254,14 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
         )}
 
         <div className="flex items-center gap-2 ml-auto">
-          {isCricket && (
+          {(isCricket || sportMatches.length > 0) && (
             <button
               type="button"
               className="btn-outline btn-sm py-1 px-3 text-xs font-semibold flex items-center gap-1.5 border-amber-500 bg-amber-50 text-amber-950 hover:bg-amber-100"
               onClick={() => setStatsOpen(true)}
             >
               <TrendingUp className="h-3.5 w-3.5 text-amber-700" />
-              📊 Stats & Caps (NRR)
+              {isCricket ? '📊 Stats & Caps (NRR)' : `${sportConfig.emoji} Standings & Stats`}
             </button>
           )}
 
@@ -279,10 +288,8 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
             return (
               <div
                 key={m.id}
-                onClick={() => isMatchCricket(m) ? setViewingScorecardMatch(m) : undefined}
-                className={`rounded-2xl border p-4 transition group ${
-                  isMatchCricket(m) ? 'cursor-pointer hover:shadow-md hover:border-saffron/70 hover:bg-cream/60' : ''
-                } ${
+                onClick={() => setViewingScorecardMatch(m)}
+                className={`rounded-2xl border p-4 transition group cursor-pointer hover:shadow-md hover:border-saffron/70 hover:bg-cream/60 ${
                   m.status === 'live'
                     ? 'border-red-400 bg-red-50/50 ring-1 ring-red-400'
                     : m.status === 'completed'
@@ -293,11 +300,9 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                 <div className="flex items-center justify-between text-[11px] text-bark-soft pb-2 border-b border-sand/40">
                   <span className="font-semibold text-bark flex items-center gap-2">
                     Match #{m.match_number} · {m.round_name}
-                    {isMatchCricket(m) && (
-                      <span className="rounded-full bg-saffron-soft/70 px-2 py-0.5 text-[9px] font-bold text-bark group-hover:bg-saffron group-hover:text-ivory transition">
-                        📊 Scorecard ↗
-                      </span>
-                    )}
+                    <span className="rounded-full bg-saffron-soft/70 px-2 py-0.5 text-[9px] font-bold text-bark group-hover:bg-saffron group-hover:text-ivory transition">
+                      📊 Scorecard ↗
+                    </span>
                   </span>
                   <div>
                     {m.status === 'live' && (
@@ -397,21 +402,27 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                 )}
 
                 {/* Scorecard CTA */}
-                {isMatchCricket(m) && (
-                  <div className="mt-3 pt-2.5 border-t border-sand/40">
-                    <button
-                      type="button"
-                      className="btn-outline btn-sm w-full py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 border-saffron bg-saffron-soft/30 text-bark hover:bg-saffron hover:text-ivory transition shadow-xs"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setViewingScorecardMatch(m)
-                      }}
-                    >
-                      <Activity className="h-3.5 w-3.5 text-saffron-deep group-hover:text-ivory" />
-                      <span>{m.status === 'live' ? '🔴 View Live Scorecard (Batters & Bowler) →' : '📊 View Scorecard, Batters & Bowler Stats →'}</span>
-                    </button>
-                  </div>
-                )}
+                <div className="mt-3 pt-2.5 border-t border-sand/40">
+                  <button
+                    type="button"
+                    className="btn-outline btn-sm w-full py-1.5 text-xs font-semibold flex items-center justify-center gap-1.5 border-saffron bg-saffron-soft/30 text-bark hover:bg-saffron hover:text-ivory transition shadow-xs"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setViewingScorecardMatch(m)
+                    }}
+                  >
+                    <Activity className="h-3.5 w-3.5 text-saffron-deep group-hover:text-ivory" />
+                    <span>
+                      {isMatchCricket(m)
+                        ? m.status === 'live'
+                          ? '🔴 View Live Scorecard (Batters & Bowler) →'
+                          : '📊 View Scorecard, Batters & Bowler Stats →'
+                        : m.status === 'live'
+                        ? `🔴 View Live ${sport.name} Scorecard →`
+                        : `${sportConfig.emoji} View Scorecard & Match Stats →`}
+                    </span>
+                  </button>
+                </div>
               </div>
             )
           })}
@@ -472,23 +483,46 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
         ) : <p className="mt-3 text-sm text-bark-soft">Participants have not been announced yet.</p>
       )}
 
-      {viewingScorecardMatch && (
-        <CricketLiveScorecard
-          open={!!viewingScorecardMatch}
-          onClose={() => setViewingScorecardMatch(null)}
-          match={viewingScorecardMatch}
-          teams={teams}
-        />
-      )}
+      {viewingScorecardMatch && (() => {
+        const freshMatch =
+          sportMatches.find(m => m.id === viewingScorecardMatch.id) ?? viewingScorecardMatch
+        return isMatchCricket(freshMatch) ? (
+          <CricketLiveScorecard
+            open={!!viewingScorecardMatch}
+            onClose={() => setViewingScorecardMatch(null)}
+            match={freshMatch}
+            teams={teams}
+          />
+        ) : (
+          <SportLiveScorecard
+            open={!!viewingScorecardMatch}
+            onClose={() => setViewingScorecardMatch(null)}
+            match={freshMatch}
+            sport={sport}
+            teams={teams}
+            participants={parts}
+          />
+        )
+      })()}
 
       {statsOpen && (
-        <CricketTournamentStats
-          open={statsOpen}
-          onClose={() => setStatsOpen(false)}
-          sport={sport}
-          teams={teams}
-          bundle={bundle}
-        />
+        isCricket ? (
+          <CricketTournamentStats
+            open={statsOpen}
+            onClose={() => setStatsOpen(false)}
+            sport={sport}
+            teams={teams}
+            bundle={bundle}
+          />
+        ) : (
+          <SportTournamentStats
+            open={statsOpen}
+            onClose={() => setStatsOpen(false)}
+            sport={sport}
+            teams={teams}
+            bundle={bundle}
+          />
+        )
       )}
     </article>
   )

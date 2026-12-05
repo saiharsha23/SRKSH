@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase, isConfigured } from './supabase'
 import type {
   Edition, Team, Sport, SportTeam, Participant, SportResult, Placement, LeaderRow,
@@ -10,10 +10,15 @@ export function useQuery<T>(fn: () => Promise<T>, initial: T, deps: unknown[] = 
   const [data, setData] = useState<T>(initial)
   const [loading, setLoading] = useState(isConfigured)
   const [error, setError] = useState<string | null>(null)
+  const loadedOnce = useRef(false)
   const reload = useCallback(async () => {
     if (!isConfigured) { setLoading(false); return }
-    setLoading(true)
-    try { setData(await fn()); setError(null) }
+    if (!loadedOnce.current) setLoading(true)
+    try {
+      setData(await fn())
+      setError(null)
+      loadedOnce.current = true
+    }
     catch (e) { setError(e instanceof Error ? e.message : 'Failed to load data') }
     finally { setLoading(false) }
     // eslint-disable-next-line react-hooks/exhaustive-deps

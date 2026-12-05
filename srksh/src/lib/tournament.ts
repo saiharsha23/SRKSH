@@ -16,10 +16,13 @@ export function detectScoringType(sportName: string, category?: string | null): 
   }
   if (
     combined.includes('volleyball') ||
+    combined.includes('volley ball') ||
+    combined.includes('volley') ||
     combined.includes('badminton') ||
     combined.includes('table tennis') ||
     combined.includes('tennis') ||
-    combined.includes('throwball')
+    combined.includes('throwball') ||
+    combined.includes('throw ball')
   ) {
     return 'sets'
   }
@@ -343,14 +346,30 @@ export function formatMatchScoreDisplay(
   } else if (type === 'sets') {
     const sA = d.team_a_sets
     const sB = d.team_b_sets
-    if (sA != null && sA !== '') aScore = `${sA} sets`
-    if (sB != null && sB !== '') bScore = `${sB} sets`
+    const liveSets = d.live_state?.sets ?? []
+    const currentSet = liveSets.find(s => s.status === 'live') ?? liveSets[Math.max(0, (d.live_state?.current_period ?? 1) - 1)]
+
+    if (match.status === 'live' && currentSet) {
+      const setsWonA = sA != null && sA !== '' ? `${sA}` : '0'
+      const setsWonB = sB != null && sB !== '' ? `${sB}` : '0'
+      aScore = `${setsWonA} (${currentSet.team_a_points})`
+      bScore = `${setsWonB} (${currentSet.team_b_points})`
+    } else {
+      if (sA != null && sA !== '') aScore = `${sA} ${Number(sA) === 1 ? 'set' : 'sets'}`
+      if (sB != null && sB !== '') bScore = `${sB} ${Number(sB) === 1 ? 'set' : 'sets'}`
+    }
 
     if (d.set_scores && d.set_scores.length > 0) {
       const validSets = d.set_scores.filter(Boolean).join(', ')
       if (validSets) {
-        defaultSummary = winner ? `${winner.name} won (${validSets})` : validSets
+        defaultSummary = winner
+          ? `${winner.name} won (${validSets})`
+          : match.status === 'live' && currentSet
+          ? `Set ${currentSet.set_number} Live: ${currentSet.team_a_points}-${currentSet.team_b_points} · Sets: ${validSets}`
+          : validSets
       }
+    } else if (match.status === 'live' && currentSet) {
+      defaultSummary = `Set ${currentSet.set_number} Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
     } else if (winner) {
       defaultSummary = `${winner.name} won`
     }

@@ -15,6 +15,10 @@ import MatchScorerModal from './MatchScorerModal'
 import CricketScorerConsole from './CricketScorerConsole'
 import CricketLiveScorecard from './CricketLiveScorecard'
 import CricketTournamentStats from './CricketTournamentStats'
+import SportScorerConsole from './SportScorerConsole'
+import SportLiveScorecard from './SportLiveScorecard'
+import SportTournamentStats from './SportTournamentStats'
+import { detectSportKind, getSportConfig } from '../lib/sportScorecard'
 
 interface MatchScheduleManagerProps {
   sport: Sport
@@ -52,8 +56,21 @@ export default function MatchScheduleManager({
   const [syncPlacementsConfirm, setSyncPlacementsConfirm] = useState(false)
   const [cricketConsoleMatch, setCricketConsoleMatch] = useState<SportMatch | null>(null)
   const [cricketScorecardMatch, setCricketScorecardMatch] = useState<SportMatch | null>(null)
+  const [sportConsoleMatch, setSportConsoleMatch] = useState<SportMatch | null>(null)
+  const [sportScorecardMatch, setSportScorecardMatch] = useState<SportMatch | null>(null)
   const [statsOpen, setStatsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+
+  const isCricketSport =
+    sport.name.toLowerCase().includes('cricket') || (sport as any).scoring_type === 'cricket'
+  const sportConfig = useMemo(
+    () => getSportConfig(detectSportKind(sport.name, sport.category)),
+    [sport.name, sport.category]
+  )
+  const sportParticipants = useMemo(
+    () => bundle.participants.filter(p => p.sport_id === sport.id),
+    [bundle.participants, sport.id]
+  )
 
   // Quick add match modal state
   const [addMatchOpen, setAddMatchOpen] = useState(false)
@@ -307,14 +324,14 @@ export default function MatchScheduleManager({
             </button>
           )}
 
-          {sport.name.toLowerCase().includes('cricket') && (
+          {(isCricketSport || sportMatches.length > 0) && (
             <button
               type="button"
               className="btn-outline btn-sm border-amber-500 bg-amber-50 text-amber-950 font-semibold hover:bg-amber-100 flex items-center gap-1.5"
               onClick={() => setStatsOpen(true)}
             >
               <TrendingUp className="h-3.5 w-3.5 text-amber-700" />
-              Stats & NRR
+              {isCricketSport ? 'Stats & NRR' : `${sportConfig.emoji} Standings & Stats`}
             </button>
           )}
 
@@ -539,7 +556,7 @@ export default function MatchScheduleManager({
 
                         {/* Edit & Delete */}
                         <div className="flex flex-wrap items-center gap-1">
-                          {(sport.name.toLowerCase().includes('cricket') || (sport as any).scoring_type === 'cricket' || m.score_data?.scoring_type === 'cricket' || m.score_data?.team_a_cricket != null) && (
+                          {(isCricketSport || m.score_data?.scoring_type === 'cricket' || m.score_data?.team_a_cricket != null) ? (
                             <>
                               <button
                                 type="button"
@@ -552,6 +569,24 @@ export default function MatchScheduleManager({
                                 type="button"
                                 className="btn-outline btn-sm py-1 px-2 text-xs flex items-center gap-1"
                                 onClick={() => setCricketScorecardMatch(m)}
+                                title="View Full Live Scorecard"
+                              >
+                                📊 Card
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-outline btn-sm py-1 px-2.5 text-xs font-semibold flex items-center gap-1 border-saffron bg-saffron-soft/40 text-bark hover:bg-saffron-soft"
+                                onClick={() => setSportConsoleMatch(m)}
+                              >
+                                {sportConfig.emoji} Live Scorer
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-outline btn-sm py-1 px-2 text-xs flex items-center gap-1"
+                                onClick={() => setSportScorecardMatch(m)}
                                 title="View Full Live Scorecard"
                               >
                                 📊 Card
@@ -764,16 +799,21 @@ export default function MatchScheduleManager({
       </Modal>
 
       {/* Scorer Modal */}
-      {activeScorerMatch && (
-        <MatchScorerModal
-          open={!!activeScorerMatch}
-          onClose={() => setActiveScorerMatch(null)}
-          match={activeScorerMatch}
-          teams={teams}
-          sportName={sport.name}
-          onSave={handleSaveMatchScore}
-        />
-      )}
+      {activeScorerMatch && (() => {
+        const freshMatch =
+          sportMatches.find(m => m.id === activeScorerMatch.id) ?? activeScorerMatch
+        return (
+          <MatchScorerModal
+            key={`${freshMatch.id}-${freshMatch.updated_at ?? ''}`}
+            open={!!activeScorerMatch}
+            onClose={() => setActiveScorerMatch(null)}
+            match={freshMatch}
+            teams={teams}
+            sportName={sport.name}
+            onSave={handleSaveMatchScore}
+          />
+        )
+      })()}
 
       {/* Delete Match Confirm */}
       <ConfirmDialog
@@ -809,12 +849,47 @@ export default function MatchScheduleManager({
 
       {/* Cricket Tournament Stats & NRR */}
       {statsOpen && (
-        <CricketTournamentStats
-          open={statsOpen}
-          onClose={() => setStatsOpen(false)}
+        isCricketSport ? (
+          <CricketTournamentStats
+            open={statsOpen}
+            onClose={() => setStatsOpen(false)}
+            sport={sport}
+            teams={teams}
+            bundle={bundle}
+          />
+        ) : (
+          <SportTournamentStats
+            open={statsOpen}
+            onClose={() => setStatsOpen(false)}
+            sport={sport}
+            teams={teams}
+            bundle={bundle}
+          />
+        )
+      )}
+
+      {/* Sport Live Scorer Console (Volleyball & All Sports) */}
+      {sportConsoleMatch && (
+        <SportScorerConsole
+          open={!!sportConsoleMatch}
+          onClose={() => setSportConsoleMatch(null)}
+          match={sportMatches.find(m => m.id === sportConsoleMatch.id) ?? sportConsoleMatch}
           sport={sport}
           teams={teams}
-          bundle={bundle}
+          participants={sportParticipants}
+          onChanged={onChanged}
+        />
+      )}
+
+      {/* Sport Live Scorecard (Volleyball & All Sports) */}
+      {sportScorecardMatch && (
+        <SportLiveScorecard
+          open={!!sportScorecardMatch}
+          onClose={() => setSportScorecardMatch(null)}
+          match={sportMatches.find(m => m.id === sportScorecardMatch.id) ?? sportScorecardMatch}
+          sport={sport}
+          teams={teams}
+          participants={sportParticipants}
         />
       )}
 

@@ -1,0 +1,1303 @@
+import type {
+  LiveMatchState,
+  MatchEvent,
+  MatchScoreData,
+  PeriodScore,
+  ScoringType,
+  SetDetail,
+  SportKind,
+  SportMatch,
+  Team,
+} from '../types'
+
+export interface SportActionDef {
+  type: string
+  label: string
+  shortBadge: string
+  pointsDelta: number
+  badgeClass: string
+  statKey: string
+  isTeamError?: boolean
+  supportsAssist?: boolean
+}
+
+export interface SportConfig {
+  kind: SportKind
+  label: string
+  emoji: string
+  scoringType: ScoringType
+  mode: 'sets' | 'periods'
+  defaultBestOf: number
+  defaultPointsPerSet: number
+  defaultDecidingSetPoints: number
+  winByTwo: boolean
+  hasServe: boolean
+  hasTimeouts: boolean
+  periodLabel: string
+  defaultPeriodNames: string[]
+  actions: SportActionDef[]
+  statColumns: Array<{ key: string; label: string; title: string }>
+  spotlightTitles: [
+    { title: string; badge: string; statKey: string; unit: string },
+    { title: string; badge: string; statKey: string; unit: string },
+    { title: string; badge: string; statKey: string; unit: string }
+  ]
+}
+
+export function detectSportKind(
+  sportName: string,
+  category?: string | null,
+  scoreData?: MatchScoreData | null
+): SportKind {
+  if (scoreData?.live_state?.sport_kind) {
+    return scoreData.live_state.sport_kind
+  }
+  const combined = `${sportName} ${category ?? ''}`.toLowerCase()
+  if (combined.includes('cricket')) return 'cricket'
+  if (combined.includes('volleyball') || combined.includes('volley ball')) return 'volleyball'
+  if (combined.includes('throwball') || combined.includes('throw ball')) return 'throwball'
+  if (combined.includes('badminton') || combined.includes('shuttle')) return 'badminton'
+  if (combined.includes('table tennis') || combined.includes('ping pong') || /\btt\b/.test(combined)) {
+    return 'table_tennis'
+  }
+  if (combined.includes('tennis')) return 'tennis'
+  if (combined.includes('football') || combined.includes('soccer') || combined.includes('futsal')) {
+    return 'football'
+  }
+  if (combined.includes('hockey')) return 'hockey'
+  if (combined.includes('kabaddi')) return 'kabaddi'
+  if (combined.includes('basketball')) return 'basketball'
+  if (combined.includes('kho kho') || combined.includes('kho-kho')) return 'kho_kho'
+  if (combined.includes('tug of war') || combined.includes('tug-of-war')) return 'tug_of_war'
+
+  // Fallback by scoring_type if set manually
+  if (scoreData?.scoring_type === 'cricket') return 'cricket'
+  if (scoreData?.scoring_type === 'football') return 'football'
+  if (scoreData?.scoring_type === 'sets') return 'volleyball'
+  return 'generic'
+}
+
+const VOLLEYBALL_ACTIONS: SportActionDef[] = [
+  {
+    type: 'spike',
+    label: 'Spike / Kill',
+    shortBadge: 'SPK',
+    pointsDelta: 1,
+    badgeClass: 'bg-emerald-600 text-white',
+    statKey: 'spikes',
+  },
+  {
+    type: 'ace',
+    label: 'Service Ace',
+    shortBadge: 'ACE',
+    pointsDelta: 1,
+    badgeClass: 'bg-amber-500 text-white',
+    statKey: 'aces',
+  },
+  {
+    type: 'block',
+    label: 'Block Point',
+    shortBadge: 'BLK',
+    pointsDelta: 1,
+    badgeClass: 'bg-sky-600 text-white',
+    statKey: 'blocks',
+  },
+  {
+    type: 'tip',
+    label: 'Tip / Placement',
+    shortBadge: 'TIP',
+    pointsDelta: 1,
+    badgeClass: 'bg-purple-600 text-white',
+    statKey: 'tips',
+  },
+  {
+    type: 'opp_error',
+    label: 'Opponent Error',
+    shortBadge: 'ERR',
+    pointsDelta: 1,
+    badgeClass: 'bg-slate-600 text-white',
+    statKey: 'errors',
+    isTeamError: true,
+  },
+]
+
+const RACKET_ACTIONS: SportActionDef[] = [
+  {
+    type: 'smash',
+    label: 'Smash Winner',
+    shortBadge: 'SMS',
+    pointsDelta: 1,
+    badgeClass: 'bg-emerald-600 text-white',
+    statKey: 'smashes',
+  },
+  {
+    type: 'ace',
+    label: 'Service Ace',
+    shortBadge: 'ACE',
+    pointsDelta: 1,
+    badgeClass: 'bg-amber-500 text-white',
+    statKey: 'aces',
+  },
+  {
+    type: 'drop',
+    label: 'Drop / Net Shot',
+    shortBadge: 'DRP',
+    pointsDelta: 1,
+    badgeClass: 'bg-sky-600 text-white',
+    statKey: 'drops',
+  },
+  {
+    type: 'rally',
+    label: 'Rally Winner',
+    shortBadge: 'PT',
+    pointsDelta: 1,
+    badgeClass: 'bg-purple-600 text-white',
+    statKey: 'rallies',
+  },
+  {
+    type: 'opp_error',
+    label: 'Opponent Error',
+    shortBadge: 'ERR',
+    pointsDelta: 1,
+    badgeClass: 'bg-slate-600 text-white',
+    statKey: 'errors',
+    isTeamError: true,
+  },
+]
+
+const FOOTBALL_ACTIONS: SportActionDef[] = [
+  {
+    type: 'goal',
+    label: 'Goal!',
+    shortBadge: '⚽',
+    pointsDelta: 1,
+    badgeClass: 'bg-emerald-600 text-white',
+    statKey: 'goals',
+    supportsAssist: true,
+  },
+  {
+    type: 'penalty_goal',
+    label: 'Penalty Goal',
+    shortBadge: 'PEN',
+    pointsDelta: 1,
+    badgeClass: 'bg-sky-600 text-white',
+    statKey: 'goals',
+  },
+  {
+    type: 'save',
+    label: 'Key Save',
+    shortBadge: 'SAV',
+    pointsDelta: 0,
+    badgeClass: 'bg-indigo-600 text-white',
+    statKey: 'saves',
+  },
+  {
+    type: 'yellow_card',
+    label: 'Yellow Card',
+    shortBadge: 'YC',
+    pointsDelta: 0,
+    badgeClass: 'bg-amber-400 text-slate-950',
+    statKey: 'yellowCards',
+  },
+  {
+    type: 'red_card',
+    label: 'Red Card',
+    shortBadge: 'RC',
+    pointsDelta: 0,
+    badgeClass: 'bg-red-600 text-white',
+    statKey: 'redCards',
+  },
+]
+
+const KABADDI_ACTIONS: SportActionDef[] = [
+  {
+    type: 'raid',
+    label: 'Raid Point (+1)',
+    shortBadge: 'R+1',
+    pointsDelta: 1,
+    badgeClass: 'bg-emerald-600 text-white',
+    statKey: 'raids',
+  },
+  {
+    type: 'bonus',
+    label: 'Bonus Point (+1)',
+    shortBadge: 'BON',
+    pointsDelta: 1,
+    badgeClass: 'bg-amber-500 text-white',
+    statKey: 'bonus',
+  },
+  {
+    type: 'super_raid',
+    label: 'Super Raid (+3)',
+    shortBadge: 'SR+3',
+    pointsDelta: 3,
+    badgeClass: 'bg-purple-600 text-white',
+    statKey: 'raids',
+  },
+  {
+    type: 'tackle',
+    label: 'Tackle Point (+1)',
+    shortBadge: 'TKL',
+    pointsDelta: 1,
+    badgeClass: 'bg-sky-600 text-white',
+    statKey: 'tackles',
+  },
+  {
+    type: 'super_tackle',
+    label: 'Super Tackle (+2)',
+    shortBadge: 'ST+2',
+    pointsDelta: 2,
+    badgeClass: 'bg-blue-700 text-white',
+    statKey: 'tackles',
+  },
+  {
+    type: 'all_out',
+    label: 'All Out (+2)',
+    shortBadge: 'AO+2',
+    pointsDelta: 2,
+    badgeClass: 'bg-red-600 text-white',
+    statKey: 'allOuts',
+    isTeamError: true,
+  },
+]
+
+const BASKETBALL_ACTIONS: SportActionDef[] = [
+  {
+    type: 'two_pt',
+    label: 'Field Goal (+2)',
+    shortBadge: '+2',
+    pointsDelta: 2,
+    badgeClass: 'bg-emerald-600 text-white',
+    statKey: 'twoPts',
+  },
+  {
+    type: 'three_pt',
+    label: 'Three-Pointer (+3)',
+    shortBadge: '+3',
+    pointsDelta: 3,
+    badgeClass: 'bg-purple-600 text-white',
+    statKey: 'threePts',
+  },
+  {
+    type: 'free_throw',
+    label: 'Free Throw (+1)',
+    shortBadge: '+1',
+    pointsDelta: 1,
+    badgeClass: 'bg-sky-600 text-white',
+    statKey: 'freeThrows',
+  },
+  {
+    type: 'steal_block',
+    label: 'Steal / Block',
+    shortBadge: 'DEF',
+    pointsDelta: 0,
+    badgeClass: 'bg-amber-500 text-white',
+    statKey: 'defense',
+  },
+  {
+    type: 'foul',
+    label: 'Foul',
+    shortBadge: 'FL',
+    pointsDelta: 0,
+    badgeClass: 'bg-red-600 text-white',
+    statKey: 'fouls',
+  },
+]
+
+const GENERIC_ACTIONS: SportActionDef[] = [
+  {
+    type: 'point_1',
+    label: 'Point (+1)',
+    shortBadge: '+1',
+    pointsDelta: 1,
+    badgeClass: 'bg-emerald-600 text-white',
+    statKey: 'points1',
+  },
+  {
+    type: 'point_2',
+    label: 'Bonus / Double (+2)',
+    shortBadge: '+2',
+    pointsDelta: 2,
+    badgeClass: 'bg-sky-600 text-white',
+    statKey: 'points2',
+  },
+  {
+    type: 'point_3',
+    label: 'Major Play (+3)',
+    shortBadge: '+3',
+    pointsDelta: 3,
+    badgeClass: 'bg-purple-600 text-white',
+    statKey: 'points3',
+  },
+  {
+    type: 'point_5',
+    label: 'Round Bonus (+5)',
+    shortBadge: '+5',
+    pointsDelta: 5,
+    badgeClass: 'bg-amber-500 text-white',
+    statKey: 'points5',
+  },
+  {
+    type: 'highlight',
+    label: 'Highlight / Foul',
+    shortBadge: 'NOTE',
+    pointsDelta: 0,
+    badgeClass: 'bg-slate-600 text-white',
+    statKey: 'highlights',
+  },
+]
+
+export function getSportConfig(kind: SportKind): SportConfig {
+  switch (kind) {
+    case 'volleyball':
+      return {
+        kind: 'volleyball',
+        label: 'Volleyball',
+        emoji: '🏐',
+        scoringType: 'sets',
+        mode: 'sets',
+        defaultBestOf: 3,
+        defaultPointsPerSet: 25,
+        defaultDecidingSetPoints: 15,
+        winByTwo: true,
+        hasServe: true,
+        hasTimeouts: true,
+        periodLabel: 'Set',
+        defaultPeriodNames: ['Set 1', 'Set 2', 'Set 3', 'Set 4', 'Set 5'],
+        actions: VOLLEYBALL_ACTIONS,
+        statColumns: [
+          { key: 'spikes', label: 'SPK', title: 'Spikes / Kills' },
+          { key: 'aces', label: 'ACE', title: 'Service Aces' },
+          { key: 'blocks', label: 'BLK', title: 'Blocks' },
+          { key: 'tips', label: 'TIP', title: 'Tips / Placements' },
+        ],
+        spotlightTitles: [
+          { title: 'Top Scorer', badge: 'Most Points', statKey: 'points', unit: 'pts' },
+          { title: 'Ace King', badge: 'Service Aces', statKey: 'aces', unit: 'aces' },
+          { title: 'Net Wall', badge: 'Blocks & Kills', statKey: 'spikes', unit: 'kills' },
+        ],
+      }
+    case 'throwball':
+      return {
+        kind: 'throwball',
+        label: 'Throwball',
+        emoji: '🏐',
+        scoringType: 'sets',
+        mode: 'sets',
+        defaultBestOf: 3,
+        defaultPointsPerSet: 25,
+        defaultDecidingSetPoints: 15,
+        winByTwo: true,
+        hasServe: true,
+        hasTimeouts: true,
+        periodLabel: 'Set',
+        defaultPeriodNames: ['Set 1', 'Set 2', 'Set 3', 'Set 4', 'Set 5'],
+        actions: VOLLEYBALL_ACTIONS,
+        statColumns: [
+          { key: 'spikes', label: 'THR', title: 'Attack Throws' },
+          { key: 'aces', label: 'ACE', title: 'Service Aces' },
+          { key: 'blocks', label: 'BLK', title: 'Blocks / Catches' },
+          { key: 'tips', label: 'DRP', title: 'Drops / Placements' },
+        ],
+        spotlightTitles: [
+          { title: 'Top Scorer', badge: 'Most Points', statKey: 'points', unit: 'pts' },
+          { title: 'Ace Leader', badge: 'Service Aces', statKey: 'aces', unit: 'aces' },
+          { title: 'Attack Star', badge: 'Attack Points', statKey: 'spikes', unit: 'pts' },
+        ],
+      }
+    case 'badminton':
+      return {
+        kind: 'badminton',
+        label: 'Badminton',
+        emoji: '🏸',
+        scoringType: 'sets',
+        mode: 'sets',
+        defaultBestOf: 3,
+        defaultPointsPerSet: 21,
+        defaultDecidingSetPoints: 21,
+        winByTwo: true,
+        hasServe: true,
+        hasTimeouts: false,
+        periodLabel: 'Game',
+        defaultPeriodNames: ['Game 1', 'Game 2', 'Game 3'],
+        actions: RACKET_ACTIONS,
+        statColumns: [
+          { key: 'smashes', label: 'SMS', title: 'Smashes' },
+          { key: 'aces', label: 'ACE', title: 'Service Aces' },
+          { key: 'drops', label: 'DRP', title: 'Drops / Net' },
+          { key: 'rallies', label: 'RAL', title: 'Rally Winners' },
+        ],
+        spotlightTitles: [
+          { title: 'Top Scorer', badge: 'Most Points', statKey: 'points', unit: 'pts' },
+          { title: 'Smash King', badge: 'Smashes', statKey: 'smashes', unit: 'smashes' },
+          { title: 'Ace Leader', badge: 'Service Aces', statKey: 'aces', unit: 'aces' },
+        ],
+      }
+    case 'table_tennis':
+      return {
+        kind: 'table_tennis',
+        label: 'Table Tennis',
+        emoji: '🏓',
+        scoringType: 'sets',
+        mode: 'sets',
+        defaultBestOf: 3,
+        defaultPointsPerSet: 11,
+        defaultDecidingSetPoints: 11,
+        winByTwo: true,
+        hasServe: true,
+        hasTimeouts: true,
+        periodLabel: 'Game',
+        defaultPeriodNames: ['Game 1', 'Game 2', 'Game 3', 'Game 4', 'Game 5'],
+        actions: RACKET_ACTIONS,
+        statColumns: [
+          { key: 'smashes', label: 'SMS', title: 'Forehand / Smashes' },
+          { key: 'aces', label: 'ACE', title: 'Service Aces' },
+          { key: 'drops', label: 'DRP', title: 'Drops / Spin' },
+          { key: 'rallies', label: 'RAL', title: 'Rally Winners' },
+        ],
+        spotlightTitles: [
+          { title: 'Top Scorer', badge: 'Most Points', statKey: 'points', unit: 'pts' },
+          { title: 'Smash Star', badge: 'Smashes', statKey: 'smashes', unit: 'smashes' },
+          { title: 'Spin Ace', badge: 'Service Aces', statKey: 'aces', unit: 'aces' },
+        ],
+      }
+    case 'tennis':
+      return {
+        kind: 'tennis',
+        label: 'Tennis',
+        emoji: '🎾',
+        scoringType: 'sets',
+        mode: 'sets',
+        defaultBestOf: 3,
+        defaultPointsPerSet: 6,
+        defaultDecidingSetPoints: 6,
+        winByTwo: true,
+        hasServe: true,
+        hasTimeouts: false,
+        periodLabel: 'Set',
+        defaultPeriodNames: ['Set 1', 'Set 2', 'Set 3'],
+        actions: RACKET_ACTIONS,
+        statColumns: [
+          { key: 'smashes', label: 'WIN', title: 'Winners' },
+          { key: 'aces', label: 'ACE', title: 'Aces' },
+          { key: 'drops', label: 'VOL', title: 'Volleys / Drops' },
+          { key: 'rallies', label: 'RAL', title: 'Rallies' },
+        ],
+        spotlightTitles: [
+          { title: 'Points Leader', badge: 'Most Games/Pts', statKey: 'points', unit: 'pts' },
+          { title: 'Ace Leader', badge: 'Aces', statKey: 'aces', unit: 'aces' },
+          { title: 'Winner Star', badge: 'Winners', statKey: 'smashes', unit: 'wins' },
+        ],
+      }
+    case 'football':
+      return {
+        kind: 'football',
+        label: 'Football',
+        emoji: '⚽',
+        scoringType: 'football',
+        mode: 'periods',
+        defaultBestOf: 2,
+        defaultPointsPerSet: 0,
+        defaultDecidingSetPoints: 0,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: false,
+        periodLabel: 'Half',
+        defaultPeriodNames: ['1st Half', '2nd Half', 'Extra Time'],
+        actions: FOOTBALL_ACTIONS,
+        statColumns: [
+          { key: 'goals', label: 'G', title: 'Goals' },
+          { key: 'assists', label: 'A', title: 'Assists' },
+          { key: 'saves', label: 'SAV', title: 'Saves' },
+          { key: 'yellowCards', label: 'YC', title: 'Yellow Cards' },
+          { key: 'redCards', label: 'RC', title: 'Red Cards' },
+        ],
+        spotlightTitles: [
+          { title: 'Golden Boot', badge: 'Top Scorer', statKey: 'goals', unit: 'goals' },
+          { title: 'Playmaker', badge: 'Most Assists', statKey: 'assists', unit: 'assists' },
+          { title: 'Golden Glove', badge: 'Key Saves', statKey: 'saves', unit: 'saves' },
+        ],
+      }
+    case 'hockey':
+      return {
+        kind: 'hockey',
+        label: 'Hockey',
+        emoji: '🏑',
+        scoringType: 'football',
+        mode: 'periods',
+        defaultBestOf: 4,
+        defaultPointsPerSet: 0,
+        defaultDecidingSetPoints: 0,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: false,
+        periodLabel: 'Quarter',
+        defaultPeriodNames: ['Q1', 'Q2', 'Q3', 'Q4'],
+        actions: FOOTBALL_ACTIONS,
+        statColumns: [
+          { key: 'goals', label: 'G', title: 'Goals' },
+          { key: 'assists', label: 'A', title: 'Assists' },
+          { key: 'saves', label: 'SAV', title: 'Saves' },
+          { key: 'yellowCards', label: 'YC', title: 'Cards' },
+        ],
+        spotlightTitles: [
+          { title: 'Top Scorer', badge: 'Most Goals', statKey: 'goals', unit: 'goals' },
+          { title: 'Playmaker', badge: 'Most Assists', statKey: 'assists', unit: 'assists' },
+          { title: 'Keeper Star', badge: 'Saves', statKey: 'saves', unit: 'saves' },
+        ],
+      }
+    case 'kabaddi':
+      return {
+        kind: 'kabaddi',
+        label: 'Kabaddi',
+        emoji: '🤼',
+        scoringType: 'points',
+        mode: 'periods',
+        defaultBestOf: 2,
+        defaultPointsPerSet: 0,
+        defaultDecidingSetPoints: 0,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: true,
+        periodLabel: 'Half',
+        defaultPeriodNames: ['1st Half', '2nd Half'],
+        actions: KABADDI_ACTIONS,
+        statColumns: [
+          { key: 'raids', label: 'RAID', title: 'Raid Points' },
+          { key: 'bonus', label: 'BON', title: 'Bonus Points' },
+          { key: 'tackles', label: 'TKL', title: 'Tackle Points' },
+        ],
+        spotlightTitles: [
+          { title: 'MVP Scorer', badge: 'Total Points', statKey: 'points', unit: 'pts' },
+          { title: 'Best Raider', badge: 'Raid Points', statKey: 'raids', unit: 'raid pts' },
+          { title: 'Best Defender', badge: 'Tackle Points', statKey: 'tackles', unit: 'tackles' },
+        ],
+      }
+    case 'basketball':
+      return {
+        kind: 'basketball',
+        label: 'Basketball',
+        emoji: '🏀',
+        scoringType: 'points',
+        mode: 'periods',
+        defaultBestOf: 4,
+        defaultPointsPerSet: 0,
+        defaultDecidingSetPoints: 0,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: true,
+        periodLabel: 'Quarter',
+        defaultPeriodNames: ['Q1', 'Q2', 'Q3', 'Q4'],
+        actions: BASKETBALL_ACTIONS,
+        statColumns: [
+          { key: 'twoPts', label: '2P', title: '2-Point Field Goals' },
+          { key: 'threePts', label: '3P', title: '3-Pointers' },
+          { key: 'freeThrows', label: 'FT', title: 'Free Throws' },
+          { key: 'fouls', label: 'FL', title: 'Fouls' },
+        ],
+        spotlightTitles: [
+          { title: 'Scoring Leader', badge: 'Most Points', statKey: 'points', unit: 'pts' },
+          { title: '3-Point King', badge: '3-Pointers', statKey: 'threePts', unit: '3PM' },
+          { title: 'Defense Star', badge: 'Steals & Blocks', statKey: 'defense', unit: 'def' },
+        ],
+      }
+    case 'kho_kho':
+      return {
+        kind: 'kho_kho',
+        label: 'Kho Kho',
+        emoji: '🏃',
+        scoringType: 'points',
+        mode: 'periods',
+        defaultBestOf: 2,
+        defaultPointsPerSet: 0,
+        defaultDecidingSetPoints: 0,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: false,
+        periodLabel: 'Innings',
+        defaultPeriodNames: ['Innings 1', 'Innings 2'],
+        actions: [
+          {
+            type: 'tag',
+            label: 'Tag / Out (+1)',
+            shortBadge: 'TAG',
+            pointsDelta: 1,
+            badgeClass: 'bg-emerald-600 text-white',
+            statKey: 'tags',
+          },
+          {
+            type: 'dive',
+            label: 'Pole / Sky Dive (+1)',
+            shortBadge: 'DIV',
+            pointsDelta: 1,
+            badgeClass: 'bg-sky-600 text-white',
+            statKey: 'dives',
+          },
+          {
+            type: 'bonus',
+            label: 'Defender Bonus (+1)',
+            shortBadge: 'BON',
+            pointsDelta: 1,
+            badgeClass: 'bg-amber-500 text-white',
+            statKey: 'bonus',
+          },
+        ],
+        statColumns: [
+          { key: 'tags', label: 'TAG', title: 'Tags / Outs' },
+          { key: 'dives', label: 'DIV', title: 'Pole / Sky Dives' },
+          { key: 'bonus', label: 'BON', title: 'Bonus' },
+        ],
+        spotlightTitles: [
+          { title: 'Top Chaser', badge: 'Most Points', statKey: 'points', unit: 'pts' },
+          { title: 'Most Tags', badge: 'Tags', statKey: 'tags', unit: 'tags' },
+          { title: 'Dive Star', badge: 'Dives', statKey: 'dives', unit: 'dives' },
+        ],
+      }
+    case 'tug_of_war':
+      return {
+        kind: 'tug_of_war',
+        label: 'Tug of War',
+        emoji: '🪢',
+        scoringType: 'sets',
+        mode: 'sets',
+        defaultBestOf: 3,
+        defaultPointsPerSet: 1,
+        defaultDecidingSetPoints: 1,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: false,
+        periodLabel: 'Pull',
+        defaultPeriodNames: ['Pull 1', 'Pull 2', 'Pull 3'],
+        actions: [
+          {
+            type: 'pull_win',
+            label: 'Pull Win (+1)',
+            shortBadge: 'WIN',
+            pointsDelta: 1,
+            badgeClass: 'bg-emerald-600 text-white',
+            statKey: 'pulls',
+            isTeamError: true,
+          },
+        ],
+        statColumns: [{ key: 'pulls', label: 'PULL', title: 'Pull Wins' }],
+        spotlightTitles: [
+          { title: 'Top Anchor', badge: 'Points', statKey: 'points', unit: 'pts' },
+          { title: 'Pull Leader', badge: 'Pulls', statKey: 'pulls', unit: 'pulls' },
+          { title: 'Match MVP', badge: 'Impact', statKey: 'points', unit: 'pts' },
+        ],
+      }
+    default:
+      return {
+        kind: 'generic',
+        label: 'Match',
+        emoji: '🏆',
+        scoringType: 'points',
+        mode: 'periods',
+        defaultBestOf: 2,
+        defaultPointsPerSet: 0,
+        defaultDecidingSetPoints: 0,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: true,
+        periodLabel: 'Round',
+        defaultPeriodNames: ['Round 1', 'Round 2', 'Round 3'],
+        actions: GENERIC_ACTIONS,
+        statColumns: [
+          { key: 'points1', label: '+1', title: '1-Point Plays' },
+          { key: 'points2', label: '+2', title: '2-Point Plays' },
+          { key: 'points3', label: '+3', title: '3-Point Plays' },
+        ],
+        spotlightTitles: [
+          { title: 'Top Scorer', badge: 'Most Points', statKey: 'points', unit: 'pts' },
+          { title: 'Impact Player', badge: 'Events', statKey: 'actions', unit: 'plays' },
+          { title: 'Major Plays', badge: '+2/+3 Plays', statKey: 'points2', unit: 'plays' },
+        ],
+      }
+  }
+}
+
+export function createInitialLiveState(
+  kind: SportKind,
+  options?: {
+    bestOf?: number
+    pointsPerSet?: number
+    decidingSetPoints?: number
+    servingSide?: 'a' | 'b'
+    periodsCount?: number
+  }
+): LiveMatchState {
+  const cfg = getSportConfig(kind)
+  if (cfg.mode === 'sets') {
+    const bestOf = options?.bestOf ?? cfg.defaultBestOf
+    const pts = options?.pointsPerSet ?? cfg.defaultPointsPerSet
+    const decidingPts = options?.decidingSetPoints ?? cfg.defaultDecidingSetPoints
+    const sets: SetDetail[] = Array.from({ length: bestOf }, (_, i) => ({
+      set_number: i + 1,
+      team_a_points: 0,
+      team_b_points: 0,
+      winner_side: null,
+      target_points: i === bestOf - 1 ? decidingPts : pts,
+      status: i === 0 ? 'live' : 'upcoming',
+    }))
+    return {
+      sport_kind: kind,
+      best_of: bestOf,
+      points_per_set: pts,
+      deciding_set_points: decidingPts,
+      period_label: cfg.periodLabel,
+      total_periods: bestOf,
+      current_period: 1,
+      sets,
+      serving_side: cfg.hasServe ? options?.servingSide ?? 'a' : null,
+      timeouts_a: 0,
+      timeouts_b: 0,
+      phase_text: `${cfg.periodLabel} 1`,
+      events: [],
+    }
+  } else {
+    const periodsCount = options?.periodsCount ?? cfg.defaultBestOf
+    const period_scores: PeriodScore[] = Array.from({ length: periodsCount }, (_, i) => ({
+      period: i + 1,
+      label: cfg.defaultPeriodNames[i] ?? `${cfg.periodLabel} ${i + 1}`,
+      team_a: 0,
+      team_b: 0,
+    }))
+    return {
+      sport_kind: kind,
+      period_label: cfg.periodLabel,
+      total_periods: periodsCount,
+      current_period: 1,
+      period_scores,
+      timeouts_a: 0,
+      timeouts_b: 0,
+      phase_text: period_scores[0]?.label ?? `${cfg.periodLabel} 1`,
+      events: [],
+    }
+  }
+}
+
+export function parseSetScorePair(raw: string): [number, number] | null {
+  const parts = raw.trim().split(/[-:]/).map(s => Number(s.trim()))
+  if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+    return [parts[0], parts[1]]
+  }
+  return null
+}
+
+/**
+ * Ensures we always have a rich LiveMatchState to render, even for matches
+ * entered via the simple MatchScorerModal without live_state.
+ */
+export function normalizeLiveState(match: SportMatch, kind: SportKind): LiveMatchState {
+  const cfg = getSportConfig(kind)
+  const d = match.score_data || {}
+  if (d.live_state) {
+    return {
+      ...d.live_state,
+      events: d.live_state.events ?? [],
+    }
+  }
+
+  if (cfg.mode === 'sets') {
+    const parsedSets = (d.set_scores ?? [])
+      .map(parseSetScorePair)
+      .filter((p): p is [number, number] => p !== null)
+
+    const bestOf = Math.max(cfg.defaultBestOf, parsedSets.length || cfg.defaultBestOf)
+    const sets: SetDetail[] = Array.from({ length: bestOf }, (_, idx) => {
+      const pair = parsedSets[idx]
+      const target = idx === bestOf - 1 ? cfg.defaultDecidingSetPoints : cfg.defaultPointsPerSet
+      if (pair) {
+        const winner: 'a' | 'b' | null =
+          pair[0] > pair[1] ? 'a' : pair[1] > pair[0] ? 'b' : null
+        return {
+          set_number: idx + 1,
+          team_a_points: pair[0],
+          team_b_points: pair[1],
+          winner_side: winner,
+          target_points: target,
+          status: match.status === 'completed' || winner ? 'completed' : 'live',
+        }
+      }
+      return {
+        set_number: idx + 1,
+        team_a_points: 0,
+        team_b_points: 0,
+        winner_side: null,
+        target_points: target,
+        status: idx === 0 && match.status === 'live' ? 'live' : 'upcoming',
+      }
+    })
+
+    const currentSetIdx = Math.max(
+      0,
+      sets.findIndex(s => s.status === 'live')
+    )
+
+    return {
+      sport_kind: kind,
+      best_of: bestOf,
+      points_per_set: cfg.defaultPointsPerSet,
+      deciding_set_points: cfg.defaultDecidingSetPoints,
+      period_label: cfg.periodLabel,
+      total_periods: bestOf,
+      current_period: currentSetIdx + 1,
+      sets,
+      serving_side: cfg.hasServe ? 'a' : null,
+      timeouts_a: 0,
+      timeouts_b: 0,
+      phase_text:
+        match.status === 'completed'
+          ? 'Full Time'
+          : `${cfg.periodLabel} ${currentSetIdx + 1}`,
+      events: [],
+    }
+  }
+
+  // Periods mode (football, hockey, kabaddi, basketball, generic)
+  const scoreA =
+    cfg.scoringType === 'football'
+      ? Number(d.team_a_goals) || 0
+      : Number(d.team_a_points) || 0
+  const scoreB =
+    cfg.scoringType === 'football'
+      ? Number(d.team_b_goals) || 0
+      : Number(d.team_b_points) || 0
+
+  const periodCount = cfg.defaultBestOf
+  const period_scores: PeriodScore[] = Array.from({ length: periodCount }, (_, idx) => ({
+    period: idx + 1,
+    label: cfg.defaultPeriodNames[idx] ?? `${cfg.periodLabel} ${idx + 1}`,
+    team_a: idx === 0 ? scoreA : 0,
+    team_b: idx === 0 ? scoreB : 0,
+  }))
+
+  return {
+    sport_kind: kind,
+    period_label: cfg.periodLabel,
+    total_periods: periodCount,
+    current_period: 1,
+    period_scores,
+    timeouts_a: 0,
+    timeouts_b: 0,
+    phase_text: match.status === 'completed' ? 'Full Time' : period_scores[0]?.label,
+    events: [],
+  }
+}
+
+export interface MatchSituation {
+  setsWonA: number
+  setsWonB: number
+  totalScoreA: number
+  totalScoreB: number
+  currentSet: SetDetail | null
+  isSetPointA: boolean
+  isSetPointB: boolean
+  isMatchPointA: boolean
+  isMatchPointB: boolean
+  situationText: string
+  winProbA: number
+  winProbB: number
+}
+
+export function isSetWon(
+  aPts: number,
+  bPts: number,
+  target: number,
+  winByTwo: boolean
+): 'a' | 'b' | null {
+  const lead = Math.abs(aPts - bPts)
+  const minLead = winByTwo ? 2 : 1
+  if (aPts >= target && lead >= minLead) return 'a'
+  if (bPts >= target && lead >= minLead) return 'b'
+  return null
+}
+
+export function calculateMatchSituation(
+  state: LiveMatchState,
+  match: SportMatch,
+  config: SportConfig,
+  teamA?: Team,
+  teamB?: Team
+): MatchSituation {
+  const nameA = teamA?.name ?? 'Team A'
+  const nameB = teamB?.name ?? 'Team B'
+
+  if (config.mode === 'sets') {
+    const sets = state.sets ?? []
+    const setsToWin = Math.ceil((state.best_of ?? config.defaultBestOf) / 2)
+    const setsWonA = sets.filter(s => s.winner_side === 'a').length
+    const setsWonB = sets.filter(s => s.winner_side === 'b').length
+    const totalScoreA = sets.reduce((sum, s) => sum + s.team_a_points, 0)
+    const totalScoreB = sets.reduce((sum, s) => sum + s.team_b_points, 0)
+    const currentSet =
+      sets.find(s => s.set_number === state.current_period) ??
+      sets.find(s => s.status === 'live') ??
+      sets[sets.length - 1] ??
+      null
+
+    let isSetPointA = false
+    let isSetPointB = false
+    let isMatchPointA = false
+    let isMatchPointB = false
+
+    if (currentSet && currentSet.status === 'live' && !currentSet.winner_side) {
+      const t = currentSet.target_points || config.defaultPointsPerSet
+      const winMargin = config.winByTwo ? 2 : 1
+      if (currentSet.team_a_points + 1 >= t && currentSet.team_a_points + 1 - currentSet.team_b_points >= winMargin) {
+        isSetPointA = true
+        if (setsWonA + 1 >= setsToWin) isMatchPointA = true
+      }
+      if (currentSet.team_b_points + 1 >= t && currentSet.team_b_points + 1 - currentSet.team_a_points >= winMargin) {
+        isSetPointB = true
+        if (setsWonB + 1 >= setsToWin) isMatchPointB = true
+      }
+    }
+
+    let situationText = `${config.label} · Best of ${state.best_of ?? config.defaultBestOf} ${config.periodLabel}s`
+    if (match.status === 'completed') {
+      situationText =
+        match.score_data?.result_summary ||
+        (match.winner_team_id === teamA?.id
+          ? `${nameA} won ${setsWonA}-${setsWonB}`
+          : match.winner_team_id === teamB?.id
+          ? `${nameB} won ${setsWonB}-${setsWonA}`
+          : 'Match Completed')
+    } else if (isMatchPointA) {
+      situationText = `🏆 MATCH POINT — ${nameA}`
+    } else if (isMatchPointB) {
+      situationText = `🏆 MATCH POINT — ${nameB}`
+    } else if (isSetPointA) {
+      situationText = `🔥 ${config.periodLabel.toUpperCase()} POINT — ${nameA}`
+    } else if (isSetPointB) {
+      situationText = `🔥 ${config.periodLabel.toUpperCase()} POINT — ${nameB}`
+    } else if (currentSet && currentSet.status === 'live') {
+      const diff = currentSet.team_a_points - currentSet.team_b_points
+      if (diff > 0) situationText = `${nameA} lead ${config.periodLabel} ${currentSet.set_number} by ${diff}`
+      else if (diff < 0) situationText = `${nameB} lead ${config.periodLabel} ${currentSet.set_number} by ${Math.abs(diff)}`
+      else situationText = `${config.periodLabel} ${currentSet.set_number} tied at ${currentSet.team_a_points}-${currentSet.team_b_points}`
+    }
+
+    // Win probability
+    let winProbA = 50
+    if (match.winner_team_id) {
+      winProbA = match.winner_team_id === teamA?.id ? 100 : 0
+    } else {
+      const setDiff = setsWonA - setsWonB
+      const curDiff = currentSet ? currentSet.team_a_points - currentSet.team_b_points : 0
+      const target = currentSet?.target_points || config.defaultPointsPerSet || 25
+      winProbA = 50 + setDiff * (38 / Math.max(1, setsToWin)) + (curDiff / Math.max(5, target)) * 32
+      winProbA = Math.max(4, Math.min(96, Math.round(winProbA)))
+    }
+
+    return {
+      setsWonA,
+      setsWonB,
+      totalScoreA,
+      totalScoreB,
+      currentSet,
+      isSetPointA,
+      isSetPointB,
+      isMatchPointA,
+      isMatchPointB,
+      situationText,
+      winProbA,
+      winProbB: 100 - winProbA,
+    }
+  }
+
+  // Periods mode
+  const periods = state.period_scores ?? []
+  const totalScoreA = periods.reduce((s, p) => s + p.team_a, 0)
+  const totalScoreB = periods.reduce((s, p) => s + p.team_b, 0)
+
+  let situationText = state.phase_text || config.label
+  if (match.status === 'completed') {
+    situationText =
+      match.score_data?.result_summary ||
+      (match.winner_team_id === teamA?.id
+        ? `${nameA} won ${totalScoreA}-${totalScoreB}`
+        : match.winner_team_id === teamB?.id
+        ? `${nameB} won ${totalScoreB}-${totalScoreA}`
+        : `Drawn ${totalScoreA}-${totalScoreB}`)
+  } else {
+    const diff = totalScoreA - totalScoreB
+    if (diff > 0) situationText = `${nameA} lead by ${diff} ${config.scoringType === 'football' ? 'goal' : 'pt'}${diff === 1 ? '' : 's'}`
+    else if (diff < 0) situationText = `${nameB} lead by ${Math.abs(diff)} ${config.scoringType === 'football' ? 'goal' : 'pt'}${Math.abs(diff) === 1 ? '' : 's'}`
+    else situationText = `Scores level at ${totalScoreA}-${totalScoreB}`
+  }
+
+  let winProbA = 50
+  if (match.winner_team_id) {
+    winProbA = match.winner_team_id === teamA?.id ? 100 : 0
+  } else {
+    const diff = totalScoreA - totalScoreB
+    const scale = config.scoringType === 'football' ? 16 : config.kind === 'basketball' ? 2.5 : 4
+    winProbA = Math.max(5, Math.min(95, Math.round(50 + diff * scale)))
+  }
+
+  return {
+    setsWonA: totalScoreA,
+    setsWonB: totalScoreB,
+    totalScoreA,
+    totalScoreB,
+    currentSet: null,
+    isSetPointA: false,
+    isSetPointB: false,
+    isMatchPointA: false,
+    isMatchPointB: false,
+    situationText,
+    winProbA,
+    winProbB: 100 - winProbA,
+  }
+}
+
+export interface PlayerScoreStat {
+  name: string
+  teamSide: 'a' | 'b'
+  teamId: string | null
+  teamName: string
+  teamColour: string | null
+  points: number
+  actions: number
+  stats: Record<string, number>
+}
+
+export function calculatePlayerStatsFromEvents(
+  events: MatchEvent[],
+  config: SportConfig,
+  teamA?: Team,
+  teamB?: Team
+): {
+  teamAPlayers: PlayerScoreStat[]
+  teamBPlayers: PlayerScoreStat[]
+  allPlayers: PlayerScoreStat[]
+} {
+  const map = new Map<string, PlayerScoreStat>()
+  const actionMap = new Map(config.actions.map(a => [a.type, a]))
+
+  const getOrCreate = (name: string, side: 'a' | 'b') => {
+    const clean = name.trim()
+    const key = `${side}:${clean.toLowerCase()}`
+    const existing = map.get(key)
+    if (existing) return existing
+    const team = side === 'a' ? teamA : teamB
+    const row: PlayerScoreStat = {
+      name: clean,
+      teamSide: side,
+      teamId: team?.id ?? null,
+      teamName: team?.name ?? (side === 'a' ? 'Team A' : 'Team B'),
+      teamColour: team?.colour ?? null,
+      points: 0,
+      actions: 0,
+      stats: {},
+    }
+    map.set(key, row)
+    return row
+  }
+
+  for (const ev of events) {
+    const def = actionMap.get(ev.action_type)
+    if (ev.player_name && ev.player_name.trim()) {
+      const p = getOrCreate(ev.player_name, ev.team_side)
+      p.points += ev.points_delta || 0
+      p.actions += 1
+      if (def?.statKey) {
+        p.stats[def.statKey] = (p.stats[def.statKey] ?? 0) + (def.pointsDelta > 1 && def.statKey !== 'raids' ? 1 : def.statKey === 'raids' ? ev.points_delta : 1)
+      }
+    }
+    if (ev.assist_name && ev.assist_name.trim()) {
+      const ap = getOrCreate(ev.assist_name, ev.team_side)
+      ap.actions += 1
+      ap.stats.assists = (ap.stats.assists ?? 0) + 1
+    }
+  }
+
+  const all = Array.from(map.values()).sort((x, y) => y.points - x.points || y.actions - x.actions)
+  return {
+    teamAPlayers: all.filter(p => p.teamSide === 'a'),
+    teamBPlayers: all.filter(p => p.teamSide === 'b'),
+    allPlayers: all,
+  }
+}
+
+export function calculateActionBreakdown(events: MatchEvent[], config: SportConfig) {
+  return config.actions.map(act => {
+    const aCount = events.filter(e => e.team_side === 'a' && e.action_type === act.type).length
+    const bCount = events.filter(e => e.team_side === 'b' && e.action_type === act.type).length
+    const aPts = events
+      .filter(e => e.team_side === 'a' && e.action_type === act.type)
+      .reduce((s, e) => s + (e.points_delta || 0), 0)
+    const bPts = events
+      .filter(e => e.team_side === 'b' && e.action_type === act.type)
+      .reduce((s, e) => s + (e.points_delta || 0), 0)
+    return {
+      action: act,
+      aCount,
+      bCount,
+      aPts,
+      bPts,
+    }
+  })
+}
+
+export interface SportStandingRow {
+  team: Team
+  played: number
+  won: number
+  lost: number
+  tied: number
+  forVal: number
+  againstVal: number
+  diff: number
+  points: number
+  subFor: number
+  subAgainst: number
+}
+
+export function calculateSportTournamentStandings(
+  matches: SportMatch[],
+  teams: Team[],
+  config: SportConfig
+): SportStandingRow[] {
+  const map = new Map<string, SportStandingRow>()
+
+  const getRow = (teamId: string): SportStandingRow | null => {
+    const existing = map.get(teamId)
+    if (existing) return existing
+    const team = teams.find(t => t.id === teamId)
+    if (!team) return null
+    const row: SportStandingRow = {
+      team,
+      played: 0,
+      won: 0,
+      lost: 0,
+      tied: 0,
+      forVal: 0,
+      againstVal: 0,
+      diff: 0,
+      points: 0,
+      subFor: 0,
+      subAgainst: 0,
+    }
+    map.set(teamId, row)
+    return row
+  }
+
+  for (const m of matches) {
+    if (m.status !== 'completed' || !m.team_a_id || !m.team_b_id) continue
+    const rowA = getRow(m.team_a_id)
+    const rowB = getRow(m.team_b_id)
+    if (!rowA || !rowB) continue
+
+    const state = normalizeLiveState(m, config.kind)
+    const sit = calculateMatchSituation(state, m, config, rowA.team, rowB.team)
+
+    rowA.played += 1
+    rowB.played += 1
+
+    if (config.mode === 'sets') {
+      rowA.forVal += sit.setsWonA
+      rowA.againstVal += sit.setsWonB
+      rowB.forVal += sit.setsWonB
+      rowB.againstVal += sit.setsWonA
+      rowA.subFor += sit.totalScoreA
+      rowA.subAgainst += sit.totalScoreB
+      rowB.subFor += sit.totalScoreB
+      rowB.subAgainst += sit.totalScoreA
+    } else {
+      rowA.forVal += sit.totalScoreA
+      rowA.againstVal += sit.totalScoreB
+      rowB.forVal += sit.totalScoreB
+      rowB.againstVal += sit.totalScoreA
+    }
+
+    if (m.winner_team_id === rowA.team.id) {
+      rowA.won += 1
+      rowA.points += 2
+      rowB.lost += 1
+    } else if (m.winner_team_id === rowB.team.id) {
+      rowB.won += 1
+      rowB.points += 2
+      rowA.lost += 1
+    } else {
+      rowA.tied += 1
+      rowB.tied += 1
+      rowA.points += 1
+      rowB.points += 1
+    }
+  }
+
+  const rows = Array.from(map.values())
+  for (const r of rows) {
+    r.diff = r.forVal - r.againstVal
+  }
+  return rows.sort(
+    (a, b) =>
+      b.points - a.points ||
+      b.diff - a.diff ||
+      b.subFor - b.subAgainst - (a.subFor - a.subAgainst) ||
+      b.forVal - a.forVal
+  )
+}
+
+export function calculateTournamentPlayerLeaders(
+  matches: SportMatch[],
+  teams: Team[],
+  config: SportConfig
+): PlayerScoreStat[] {
+  const agg = new Map<string, PlayerScoreStat>()
+
+  for (const m of matches) {
+    const events = m.score_data?.live_state?.events ?? []
+    if (!events.length) continue
+    const teamA = teams.find(t => t.id === m.team_a_id)
+    const teamB = teams.find(t => t.id === m.team_b_id)
+    const perMatch = calculatePlayerStatsFromEvents(events, config, teamA, teamB)
+
+    for (const p of perMatch.allPlayers) {
+      const key = `${p.teamId ?? p.teamName}:${p.name.toLowerCase()}`
+      const existing = agg.get(key)
+      if (!existing) {
+        agg.set(key, { ...p, stats: { ...p.stats } })
+      } else {
+        existing.points += p.points
+        existing.actions += p.actions
+        for (const [k, v] of Object.entries(p.stats)) {
+          existing.stats[k] = (existing.stats[k] ?? 0) + v
+        }
+      }
+    }
+  }
+
+  return Array.from(agg.values()).sort((a, b) => b.points - a.points || b.actions - a.actions)
+}
+
+const LIVE_CHANNEL_NAME = 'srksh_live_matches'
+
+export function notifyLiveMatchUpdate(matchId: string, sportId: string) {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(LIVE_CHANNEL_NAME)
+      ch.postMessage({ matchId, sportId, ts: Date.now() })
+      ch.close()
+    }
+  } catch {
+    // ignore if unsupported
+  }
+}
+
+export function subscribeLiveMatchUpdates(
+  handler: (payload: { matchId: string; sportId: string }) => void
+): () => void {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return () => {}
+    const ch = new BroadcastChannel(LIVE_CHANNEL_NAME)
+    ch.onmessage = (ev: MessageEvent<{ matchId: string; sportId: string }>) => {
+      if (ev.data) handler(ev.data)
+    }
+    return () => ch.close()
+  } catch {
+    return () => {}
+  }
+}

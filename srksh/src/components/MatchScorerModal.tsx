@@ -1,8 +1,15 @@
-import { useState } from 'react'
-import type { Team, SportMatch, ScoringType, MatchStatus, MatchScoreData } from '../types'
+import { useState, useEffect, useCallback } from 'react'
+import type { Team, SportMatch, ScoringType, MatchStatus, MatchScoreData, SetDetail } from '../types'
 import { Modal, ColourDot, useToast } from './ui'
 import { Field } from '../pages/admin/common'
 import { detectScoringType } from '../lib/tournament'
+import {
+  detectSportKind,
+  getSportConfig,
+  normalizeLiveState,
+  notifyLiveMatchUpdate,
+  parseSetScorePair,
+} from '../lib/sportScorecard'
 
 interface MatchScorerModalProps {
   open: boolean
@@ -22,8 +29,14 @@ export default function MatchScorerModal({
   onSave,
 }: MatchScorerModalProps) {
   const toast = useToast()
+  const detectedType = detectScoringType(sportName)
+  const hasSavedPoints =
+    (match.score_data?.team_a_points !== undefined && match.score_data?.team_a_points !== '') ||
+    (match.score_data?.team_b_points !== undefined && match.score_data?.team_b_points !== '')
   const initialType: ScoringType =
-    match.score_data?.scoring_type || detectScoringType(sportName)
+    detectedType === 'sets' && match.score_data?.scoring_type === 'points' && !hasSavedPoints
+      ? 'sets'
+      : match.score_data?.scoring_type || detectedType
 
   const [scoringType, setScoringType] = useState<ScoringType>(initialType)
   const [teamAId, setTeamAId] = useState(match.team_a_id ?? '')
@@ -68,96 +81,158 @@ export default function MatchScorerModal({
   const [summary, setSummary] = useState(match.score_data?.result_summary ?? '')
   const [playerOfMatch, setPlayerOfMatch] = useState(match.score_data?.player_of_match ?? '')
   const [notes, setNotes] = useState(match.score_data?.notes ?? '')
+  const [manualWinnerOverride, setManualWinnerOverride] = useState(false)
+  const [manualSummaryOverride, setManualSummaryOverride] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const teamA = teams.find(t => t.id === teamAId)
   const teamB = teams.find(t => t.id === teamBId)
 
-  function autoComputeWinnerAndSummary() {
-    if (!teamA || !teamB) return
+  const computeWinnerAndSummary = useCallback(
+    (forceApply = false) => {
+      if (!teamA || !teamB) return
 
-    if (scoringType === 'cricket') {
-      const rA = Number(aRuns)
-      const rB = Number(bRuns)
-      if (aRuns !== '' && bRuns !== '') {
-        if (rA > rB) {
-          setWinnerTeamId(teamA.id)
-          setSummary(`${teamA.name} won by ${rA - rB} runs`)
-        } else if (rB > rA) {
-          setWinnerTeamId(teamB.id)
-          const wicketsLeft = bWkts !== '' ? 10 - Number(bWkts) : null
-          setSummary(
-            wicketsLeft != null
-              ? `${teamB.name} won by ${wicketsLeft} wickets`
-              : `${teamB.name} won`
-          )
-        } else {
-          setWinnerTeamId('')
-          setSummary('Match tied')
-        }
-      }
-    } else if (scoringType === 'football') {
-      const gA = Number(aGoals)
-      const gB = Number(bGoals)
-      if (aGoals !== '' && bGoals !== '') {
-        if (gA > gB) {
-          setWinnerTeamId(teamA.id)
-          setSummary(`${teamA.name} won ${gA} - ${gB}`)
-        } else if (gB > gA) {
-          setWinnerTeamId(teamB.id)
-          setSummary(`${teamB.name} won ${gB} - ${gA}`)
-        } else {
-          // Check penalties
-          const pA = Number(aPens)
-          const pB = Number(bPens)
-          if (aPens !== '' && bPens !== '') {
-            if (pA > pB) {
-              setWinnerTeamId(teamA.id)
-              setSummary(`${teamA.name} won ${gA}-${gB} (${pA}-${pB} on pens)`)
-            } else if (pB > pA) {
-              setWinnerTeamId(teamB.id)
-              setSummary(`${teamB.name} won ${gB}-${gA} (${pB}-${pA} on pens)`)
-            }
+      let nextWinner: string | null = null
+      let nextSummary: string | null = null
+
+      if (scoringType === 'cricket') {
+        const rA = Number(aRuns)
+        const rB = Number(bRuns)
+        if (aRuns !== '' && bRuns !== '') {
+          if (rA > rB) {
+            nextWinner = teamA.id
+            nextSummary = `${teamA.name} won by ${rA - rB} runs`
+          } else if (rB > rA) {
+            nextWinner = teamB.id
+            const wicketsLeft = bWkts !== '' ? 10 - Number(bWkts) : null
+            nextSummary =
+              wicketsLeft != null
+                ? `${teamB.name} won by ${wicketsLeft} wickets`
+                : `${teamB.name} won`
           } else {
-            setWinnerTeamId('')
-            setSummary(`Match drawn ${gA} - ${gB}`)
+            nextWinner = ''
+            nextSummary = 'Match tied'
+          }
+        }
+      } else if (scoringType === 'football') {
+        const gA = Number(aGoals)
+        const gB = Number(bGoals)
+        if (aGoals !== '' && bGoals !== '') {
+          if (gA > gB) {
+            nextWinner = teamA.id
+            nextSummary = `${teamA.name} won ${gA} - ${gB}`
+          } else if (gB > gA) {
+            nextWinner = teamB.id
+            nextSummary = `${teamB.name} won ${gB} - ${gA}`
+          } else {
+            const pA = Number(aPens)
+            const pB = Number(bPens)
+            if (aPens !== '' && bPens !== '') {
+              if (pA > pB) {
+                nextWinner = teamA.id
+                nextSummary = `${teamA.name} won ${gA}-${gB} (${pA}-${pB} on pens)`
+              } else if (pB > pA) {
+                nextWinner = teamB.id
+                nextSummary = `${teamB.name} won ${gB}-${gA} (${pB}-${pA} on pens)`
+              }
+            } else {
+              nextWinner = ''
+              nextSummary = `Match drawn ${gA} - ${gB}`
+            }
+          }
+        }
+      } else if (scoringType === 'sets') {
+        if (aSets !== '' || bSets !== '') {
+          const sA = Number(aSets || 0)
+          const sB = Number(bSets || 0)
+          const validSets = setScores.map(s => s.trim()).filter(Boolean).join(', ')
+          if (sA > sB) {
+            nextWinner = teamA.id
+            nextSummary = `${teamA.name} won ${sA}-${sB}${validSets ? ` (${validSets})` : ''}`
+          } else if (sB > sA) {
+            nextWinner = teamB.id
+            nextSummary = `${teamB.name} won ${sB}-${sA}${validSets ? ` (${validSets})` : ''}`
+          } else if (sA === sB && sA > 0) {
+            nextWinner = ''
+            nextSummary = validSets ? `Tied ${sA}-${sB} (${validSets})` : `Tied ${sA}-${sB}`
+          }
+        }
+      } else {
+        const pA = Number(aPoints)
+        const pB = Number(bPoints)
+        if (aPoints !== '' && bPoints !== '') {
+          if (pA > pB) {
+            nextWinner = teamA.id
+            nextSummary = `${teamA.name} won by ${pA - pB} pts (${pA} - ${pB})`
+          } else if (pB > pA) {
+            nextWinner = teamB.id
+            nextSummary = `${teamB.name} won by ${pB - pA} pts (${pB} - ${pA})`
+          } else {
+            nextWinner = ''
+            nextSummary = `Tie (${pA} - ${pB})`
           }
         }
       }
-    } else if (scoringType === 'sets') {
-      const sA = Number(aSets)
-      const sB = Number(bSets)
-      const validSets = setScores.filter(Boolean).join(', ')
-      if (sA > sB) {
-        setWinnerTeamId(teamA.id)
-        setSummary(`${teamA.name} won ${sA}-${sB}${validSets ? ` (${validSets})` : ''}`)
-      } else if (sB > sA) {
-        setWinnerTeamId(teamB.id)
-        setSummary(`${teamB.name} won ${sB}-${sA}${validSets ? ` (${validSets})` : ''}`)
+
+      if (nextWinner !== null && (forceApply || !manualWinnerOverride)) {
+        setWinnerTeamId(nextWinner)
       }
-    } else {
-      // points
-      const pA = Number(aPoints)
-      const pB = Number(bPoints)
-      if (aPoints !== '' && bPoints !== '') {
-        if (pA > pB) {
-          setWinnerTeamId(teamA.id)
-          setSummary(`${teamA.name} won by ${pA - pB} pts (${pA} - ${pB})`)
-        } else if (pB > pA) {
-          setWinnerTeamId(teamB.id)
-          setSummary(`${teamB.name} won by ${pB - pA} pts (${pB} - ${pA})`)
-        } else {
-          setWinnerTeamId('')
-          setSummary(`Tie (${pA} - ${pB})`)
-        }
+      if (nextSummary !== null && (forceApply || !manualSummaryOverride)) {
+        setSummary(nextSummary)
       }
+    },
+    [
+      teamA,
+      teamB,
+      scoringType,
+      aRuns,
+      bRuns,
+      bWkts,
+      aGoals,
+      bGoals,
+      aPens,
+      bPens,
+      aSets,
+      bSets,
+      setScores,
+      aPoints,
+      bPoints,
+      manualWinnerOverride,
+      manualSummaryOverride,
+    ]
+  )
+
+  // Automatically calculate Sets Won whenever Set-by-Set scores (e.g. "25-21") change
+  useEffect(() => {
+    if (scoringType !== 'sets') return
+    const pairs = setScores.map(parseSetScorePair).filter((p): p is [number, number] => p !== null)
+    if (pairs.length === 0) return
+    let winsA = 0
+    let winsB = 0
+    for (const [pa, pb] of pairs) {
+      if (pa > pb) winsA++
+      else if (pb > pa) winsB++
     }
+    setASets(String(winsA))
+    setBSets(String(winsB))
+  }, [scoringType, setScores])
+
+  // Automatically update Winner & Result Summary whenever scores change
+  useEffect(() => {
+    computeWinnerAndSummary(false)
+  }, [computeWinnerAndSummary])
+
+  function autoComputeWinnerAndSummary() {
+    setManualWinnerOverride(false)
+    setManualSummaryOverride(false)
+    computeWinnerAndSummary(true)
   }
 
   async function handleSave() {
     setBusy(true)
     try {
       const scoreData: MatchScoreData = {
+        ...match.score_data,
         scoring_type: scoringType,
         result_summary: summary.trim() || null,
         player_of_match: playerOfMatch.trim() || null,
@@ -182,14 +257,109 @@ export default function MatchScorerModal({
         scoreData.team_b_goals = bGoals
         if (aPens !== '' || bPens !== '') {
           scoreData.penalty_shootout = { team_a: aPens, team_b: bPens }
+        } else {
+          scoreData.penalty_shootout = null
+        }
+
+        const kind = detectSportKind(sportName, null, { scoring_type: 'football' })
+        const cfg = getSportConfig(kind)
+        const prevState = normalizeLiveState(match, kind)
+        const gA = Number(aGoals) || 0
+        const gB = Number(bGoals) || 0
+        const existingPeriods = prevState.period_scores ?? []
+        const sumPrevA = existingPeriods.slice(1).reduce((s, p) => s + p.team_a, 0)
+        const sumPrevB = existingPeriods.slice(1).reduce((s, p) => s + p.team_b, 0)
+        const updatedPeriods =
+          existingPeriods.length > 0
+            ? existingPeriods.map((p, idx) =>
+                idx === 0
+                  ? { ...p, team_a: Math.max(0, gA - sumPrevA), team_b: Math.max(0, gB - sumPrevB) }
+                  : p
+              )
+            : [
+                { period: 1, label: cfg.defaultPeriodNames[0] ?? '1st Half', team_a: gA, team_b: gB },
+                { period: 2, label: cfg.defaultPeriodNames[1] ?? '2nd Half', team_a: 0, team_b: 0 },
+              ]
+        scoreData.live_state = {
+          ...prevState,
+          period_scores: updatedPeriods,
+          phase_text: status === 'completed' ? 'Full Time' : prevState.phase_text,
         }
       } else if (scoringType === 'sets') {
+        const cleanedSets = setScores.map(s => s.trim()).filter(Boolean)
         scoreData.team_a_sets = aSets
         scoreData.team_b_sets = bSets
-        scoreData.set_scores = setScores.filter(Boolean)
+        scoreData.set_scores = cleanedSets
+
+        const kind = detectSportKind(sportName, null, { scoring_type: 'sets' })
+        const cfg = getSportConfig(kind)
+        const prevState = normalizeLiveState(match, kind)
+        const parsedPairs = cleanedSets.map(parseSetScorePair)
+        const totalSets = Math.max(prevState.best_of ?? cfg.defaultBestOf, cleanedSets.length || cfg.defaultBestOf)
+        const nextSets: SetDetail[] = Array.from({ length: totalSets }, (_, idx) => {
+          const pair = parsedPairs[idx]
+          const prev = prevState.sets?.[idx]
+          const target = prev?.target_points ?? (idx === totalSets - 1 ? cfg.defaultDecidingSetPoints : cfg.defaultPointsPerSet)
+          if (pair) {
+            const w: 'a' | 'b' | null = pair[0] > pair[1] ? 'a' : pair[1] > pair[0] ? 'b' : null
+            return {
+              set_number: idx + 1,
+              team_a_points: pair[0],
+              team_b_points: pair[1],
+              winner_side: w,
+              target_points: target,
+              status: status === 'completed' || w ? 'completed' : 'live',
+            }
+          }
+          return {
+            set_number: idx + 1,
+            team_a_points: 0,
+            team_b_points: 0,
+            winner_side: null,
+            target_points: target,
+            status: idx === 0 && status === 'live' ? 'live' : 'upcoming',
+          }
+        })
+        const activeIdx = nextSets.findIndex(s => s.status === 'live')
+        scoreData.live_state = {
+          ...prevState,
+          best_of: totalSets,
+          total_periods: totalSets,
+          current_period: activeIdx >= 0 ? activeIdx + 1 : Math.max(1, cleanedSets.length),
+          sets: nextSets,
+          phase_text:
+            status === 'completed'
+              ? 'Full Time'
+              : `${cfg.periodLabel} ${activeIdx >= 0 ? activeIdx + 1 : Math.max(1, cleanedSets.length)}`,
+        }
       } else {
         scoreData.team_a_points = aPoints
         scoreData.team_b_points = bPoints
+
+        const kind = detectSportKind(sportName, null, { scoring_type: 'points' })
+        const cfg = getSportConfig(kind)
+        const prevState = normalizeLiveState(match, kind)
+        const pA = Number(aPoints) || 0
+        const pB = Number(bPoints) || 0
+        const existingPeriods = prevState.period_scores ?? []
+        const sumPrevA = existingPeriods.slice(1).reduce((s, p) => s + p.team_a, 0)
+        const sumPrevB = existingPeriods.slice(1).reduce((s, p) => s + p.team_b, 0)
+        const updatedPeriods =
+          existingPeriods.length > 0
+            ? existingPeriods.map((p, idx) =>
+                idx === 0
+                  ? { ...p, team_a: Math.max(0, pA - sumPrevA), team_b: Math.max(0, pB - sumPrevB) }
+                  : p
+              )
+            : [
+                { period: 1, label: cfg.defaultPeriodNames[0] ?? 'Period 1', team_a: pA, team_b: pB },
+                { period: 2, label: cfg.defaultPeriodNames[1] ?? 'Period 2', team_a: 0, team_b: 0 },
+              ]
+        scoreData.live_state = {
+          ...prevState,
+          period_scores: updatedPeriods,
+          phase_text: status === 'completed' ? 'Full Time' : prevState.phase_text,
+        }
       }
 
       await onSave({
@@ -204,6 +374,7 @@ export default function MatchScorerModal({
         score_data: scoreData,
       })
 
+      notifyLiveMatchUpdate(match.id, match.sport_id)
       toast('success', 'Match updated successfully!')
       onClose()
     } catch (e) {
@@ -539,9 +710,20 @@ export default function MatchScorerModal({
               </div>
 
               <div className="rounded-xl bg-white p-3 border border-sand">
-                <p className="text-xs font-semibold text-bark-soft mb-2">
-                  Set-by-Set Breakdown (e.g. "25-21"):
-                </p>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs font-semibold text-bark-soft">
+                    Set-by-Set Breakdown (e.g. "25-21" — auto-calculates sets & winner):
+                  </p>
+                  {setScores.length < 5 && (
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-terracotta-deep hover:underline"
+                      onClick={() => setSetScores(s => [...s, ''])}
+                    >
+                      + Add Set {setScores.length + 1}
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-3 gap-2">
                   {setScores.map((sc, idx) => (
                     <Field key={idx} label={`Set ${idx + 1}`}>
@@ -588,13 +770,16 @@ export default function MatchScorerModal({
             </div>
           )}
 
-          <div className="mt-3 flex justify-end">
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-bark-soft">
+              ✨ Winner &amp; Result Summary auto-update as you enter scores
+            </span>
             <button
               type="button"
               className="btn-outline btn-sm text-xs"
               onClick={autoComputeWinnerAndSummary}
             >
-              ⚡ Auto-Calculate Winner & Summary
+              ⚡ Recalculate Winner &amp; Summary
             </button>
           </div>
         </div>
@@ -605,7 +790,10 @@ export default function MatchScorerModal({
             <select
               className="input font-semibold"
               value={winnerTeamId}
-              onChange={e => setWinnerTeamId(e.target.value)}
+              onChange={e => {
+                setManualWinnerOverride(true)
+                setWinnerTeamId(e.target.value)
+              }}
             >
               <option value="">— No Winner / Tie / In Progress —</option>
               {teamA && <option value={teamA.id}>🏆 {teamA.name}</option>}
@@ -627,7 +815,10 @@ export default function MatchScorerModal({
               <input
                 className="input"
                 value={summary}
-                onChange={e => setSummary(e.target.value)}
+                onChange={e => {
+                  setManualSummaryOverride(true)
+                  setSummary(e.target.value)
+                }}
                 placeholder="e.g. Spartans won by 14 runs"
               />
             </Field>
