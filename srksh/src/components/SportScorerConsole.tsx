@@ -208,7 +208,7 @@ export default function SportScorerConsole({
     const initial = createInitialLiveState(sportKind, {
       bestOf,
       pointsPerSet,
-      decidingSetPoints,
+      decidingSetPoints: bestOf === 1 ? pointsPerSet : decidingSetPoints,
       servingSide,
       periodsCount,
     })

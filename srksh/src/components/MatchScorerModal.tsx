@@ -299,7 +299,11 @@ export default function MatchScorerModal({
         const nextSets: SetDetail[] = Array.from({ length: totalSets }, (_, idx) => {
           const pair = parsedPairs[idx]
           const prev = prevState.sets?.[idx]
-          const target = prev?.target_points ?? (idx === totalSets - 1 ? cfg.defaultDecidingSetPoints : cfg.defaultPointsPerSet)
+          const target =
+            prev?.target_points ??
+            (totalSets > 1 && idx === totalSets - 1
+              ? cfg.defaultDecidingSetPoints
+              : cfg.defaultPointsPerSet)
           if (pair) {
             const w: 'a' | 'b' | null = pair[0] > pair[1] ? 'a' : pair[1] > pair[0] ? 'b' : null
             return {

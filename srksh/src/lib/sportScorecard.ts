@@ -730,13 +730,14 @@ export function createInitialLiveState(
   if (cfg.mode === 'sets') {
     const bestOf = options?.bestOf ?? cfg.defaultBestOf
     const pts = options?.pointsPerSet ?? cfg.defaultPointsPerSet
-    const decidingPts = options?.decidingSetPoints ?? cfg.defaultDecidingSetPoints
+    const decidingPts =
+      bestOf === 1 ? pts : options?.decidingSetPoints ?? cfg.defaultDecidingSetPoints
     const sets: SetDetail[] = Array.from({ length: bestOf }, (_, i) => ({
       set_number: i + 1,
       team_a_points: 0,
       team_b_points: 0,
       winner_side: null,
-      target_points: i === bestOf - 1 ? decidingPts : pts,
+      target_points: bestOf > 1 && i === bestOf - 1 ? decidingPts : pts,
       status: i === 0 ? 'live' : 'upcoming',
     }))
     return {
@@ -851,7 +852,8 @@ export function normalizeLiveState(match: SportMatch, kind: SportKind): LiveMatc
     const bestOf = Math.max(cfg.defaultBestOf, parsedSets.length || cfg.defaultBestOf)
     const sets: SetDetail[] = Array.from({ length: bestOf }, (_, idx) => {
       const pair = parsedSets[idx]
-      const target = idx === bestOf - 1 ? cfg.defaultDecidingSetPoints : cfg.defaultPointsPerSet
+      const target =
+        bestOf > 1 && idx === bestOf - 1 ? cfg.defaultDecidingSetPoints : cfg.defaultPointsPerSet
       if (pair) {
         const winner: 'a' | 'b' | null =
           pair[0] > pair[1] ? 'a' : pair[1] > pair[0] ? 'b' : null
