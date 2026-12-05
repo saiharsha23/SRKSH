@@ -114,7 +114,14 @@ export default function SportScorerConsole({
   useEffect(() => {
     if (!open) return
     const nextKind = detectSportKind(sport.name, sport.category, match.score_data)
-    setLiveState(normalizeLiveState(match, nextKind))
+    const nextCfg = getSportConfig(nextKind)
+    const normalized = normalizeLiveState(match, nextKind)
+    setLiveState(normalized)
+    setBestOf(normalized.best_of ?? nextCfg.defaultBestOf)
+    setPointsPerSet(normalized.points_per_set ?? nextCfg.defaultPointsPerSet)
+    setDecidingSetPoints(normalized.deciding_set_points ?? nextCfg.defaultDecidingSetPoints)
+    setPeriodsCount(normalized.total_periods ?? nextCfg.defaultBestOf)
+    setServingSide(normalized.serving_side ?? 'a')
     setSetupMode(!match.score_data?.live_state && match.status === 'scheduled')
     setFinishSummary(match.score_data?.result_summary ?? '')
     setPlayerOfMatch(match.score_data?.player_of_match ?? '')
@@ -215,6 +222,45 @@ export default function SportScorerConsole({
     await persistState(initial, { status: 'live' })
     setSetupMode(false)
     toast('success', `${config.label} live scoring started!`)
+  }
+
+  async function handleApplyRulesKeepScore() {
+    const nextState: LiveMatchState = structuredClone(liveState)
+    if (config.mode === 'sets') {
+      const targetDeciding = bestOf === 1 ? pointsPerSet : decidingSetPoints
+      const prevSets = nextState.sets ?? []
+      const updatedSets = Array.from({ length: bestOf }, (_, i) => {
+        const existing = prevSets[i]
+        const target = bestOf > 1 && i === bestOf - 1 ? targetDeciding : pointsPerSet
+        const aPts = existing?.team_a_points ?? 0
+        const bPts = existing?.team_b_points ?? 0
+        const w = isSetWon(aPts, bPts, target, config.winByTwo)
+        return {
+          set_number: i + 1,
+          team_a_points: aPts,
+          team_b_points: bPts,
+          winner_side: w,
+          target_points: target,
+          status: (w ? 'completed' : i === 0 || aPts > 0 || bPts > 0 ? 'live' : 'upcoming') as
+            | 'upcoming'
+            | 'live'
+            | 'completed',
+        }
+      })
+      const firstLive = updatedSets.find(s => s.status === 'live')
+      nextState.best_of = bestOf
+      nextState.points_per_set = pointsPerSet
+      nextState.deciding_set_points = targetDeciding
+      nextState.total_periods = bestOf
+      nextState.sets = updatedSets
+      nextState.current_period = firstLive?.set_number ?? 1
+      if (config.hasServe) nextState.serving_side = servingSide
+    } else {
+      nextState.total_periods = periodsCount
+    }
+    await persistState(nextState, { status: match.status === 'completed' ? 'live' : match.status })
+    setSetupMode(false)
+    toast('success', 'Rules updated while keeping current score!')
   }
 
   async function handleRecordAction(side: 'a' | 'b', action: SportActionDef) {
@@ -623,26 +669,46 @@ export default function SportScorerConsole({
             </div>
           )}
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-sand">
-            {hasSavedLiveState && (
+          <div className="flex flex-wrap justify-end gap-3 pt-3 border-t border-sand">
+            {hasSavedLiveState ? (
+              <>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => setSetupMode(false)}
+                  disabled={busy}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline text-red-700"
+                  onClick={() => void handleStartLiveScoring()}
+                  disabled={busy}
+                >
+                  Reset Match (0-0)
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => void handleApplyRulesKeepScore()}
+                  disabled={busy}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {busy ? 'Saving...' : 'Apply Rules (Keep Score)'}
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                className="btn-outline"
-                onClick={() => setSetupMode(false)}
+                className="btn-primary"
+                onClick={() => void handleStartLiveScoring()}
                 disabled={busy}
               >
-                Back to Scorer
+                <Sparkles className="h-4 w-4" />
+                {busy ? 'Starting...' : 'Start Live Scoring'}
               </button>
             )}
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => void handleStartLiveScoring()}
-              disabled={busy}
-            >
-              <Sparkles className="h-4 w-4" />
-              {busy ? 'Starting...' : 'Start Live Scoring'}
-            </button>
           </div>
         </div>
       ) : (

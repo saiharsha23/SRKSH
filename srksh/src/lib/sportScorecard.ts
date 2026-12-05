@@ -793,10 +793,34 @@ export function normalizeLiveState(match: SportMatch, kind: SportKind): LiveMatc
   const cfg = getSportConfig(kind)
   const d = match.score_data || {}
   if (d.live_state) {
-    return {
+    const ls = {
       ...d.live_state,
       events: d.live_state.events ?? [],
     }
+    // Upgrade legacy single-match state that was initialized with decidingSetPoints (15) to points_per_set (25)
+    if (
+      cfg.mode === 'sets' &&
+      ls.best_of === 1 &&
+      ls.sets &&
+      ls.sets.length === 1 &&
+      ls.sets[0].target_points === cfg.defaultDecidingSetPoints &&
+      (ls.points_per_set ?? cfg.defaultPointsPerSet) > cfg.defaultDecidingSetPoints &&
+      match.status !== 'completed'
+    ) {
+      const target = ls.points_per_set ?? cfg.defaultPointsPerSet
+      const s0 = ls.sets[0]
+      const w = isSetWon(s0.team_a_points, s0.team_b_points, target, cfg.winByTwo)
+      ls.deciding_set_points = target
+      ls.sets = [
+        {
+          ...s0,
+          target_points: target,
+          winner_side: w,
+          status: w ? 'completed' : 'live',
+        },
+      ]
+    }
+    return ls
   }
 
   if (cfg.mode === 'sets') {
