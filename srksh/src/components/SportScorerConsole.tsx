@@ -36,6 +36,7 @@ import {
   detectSportKind,
   getSportConfig,
   getTableTennisServeSide,
+  getTableTennisSubMatchRule,
   isSetWon,
   normalizeLiveState,
   notifyLiveMatchUpdate,
@@ -162,7 +163,12 @@ export default function SportScorerConsole({
         : createDefaultTableTennisSubMatches(3, nextCfg.defaultPointsPerSet || 11, normalized.serving_side ?? 'a')
     )
     setGamesPerSubMatch(normalized.sub_matches?.[0]?.best_of_games ?? 3)
-    setPointsPerGame(normalized.sub_matches?.[0]?.points_per_game ?? (nextCfg.defaultPointsPerSet || 11))
+    const firstNonSingles = normalized.sub_matches?.find(s => s.match_type === 'doubles')
+    setPointsPerGame(
+      firstNonSingles?.points_per_game ??
+        normalized.sub_matches?.[0]?.points_per_game ??
+        (nextCfg.defaultPointsPerSet || 11)
+    )
     setSetupMode(!match.score_data?.live_state && match.status === 'scheduled')
     setFinishSummary(match.score_data?.result_summary ?? '')
     setPlayerOfMatch(match.score_data?.player_of_match ?? '')
@@ -385,6 +391,7 @@ export default function SportScorerConsole({
         const existing = prevMap.get(draft.id)
         const cleanA = draft.players_a.map(p => p.trim()).filter(Boolean)
         const cleanB = draft.players_b.map(p => p.trim()).filter(Boolean)
+        const subRule = getTableTennisSubMatchRule(draft.match_type, pointsPerGame)
         if (!existing) {
           return createSubMatch({
             id: draft.id,
@@ -394,22 +401,28 @@ export default function SportScorerConsole({
             playersA: cleanA,
             playersB: cleanB,
             bestOfGames: gamesPerSubMatch,
-            pointsPerGame,
+            pointsPerGame: subRule.pointsPerGame,
             servingSide,
             isFirst: idx === 0,
           })
         }
         const games = Array.from({ length: gamesPerSubMatch }, (_, gIdx) => {
           const eg = existing.games[gIdx]
-          const aPts = eg?.team_a_points ?? 0
-          const bPts = eg?.team_b_points ?? 0
-          const w = isSetWon(aPts, bPts, pointsPerGame, true)
+          const aPts =
+            draft.match_type === 'singles'
+              ? Math.min(subRule.pointsPerGame, eg?.team_a_points ?? 0)
+              : eg?.team_a_points ?? 0
+          const bPts =
+            draft.match_type === 'singles'
+              ? Math.min(subRule.pointsPerGame, eg?.team_b_points ?? 0)
+              : eg?.team_b_points ?? 0
+          const w = isSetWon(aPts, bPts, subRule.pointsPerGame, subRule.winByTwo)
           return {
             set_number: gIdx + 1,
             team_a_points: aPts,
             team_b_points: bPts,
             winner_side: w,
-            target_points: pointsPerGame,
+            target_points: subRule.pointsPerGame,
             status: (w ? 'completed' : gIdx === 0 || aPts > 0 || bPts > 0 ? 'live' : 'upcoming') as
               | 'upcoming'
               | 'live'
@@ -429,7 +442,7 @@ export default function SportScorerConsole({
           players_a: cleanA,
           players_b: cleanB,
           best_of_games: gamesPerSubMatch,
-          points_per_game: pointsPerGame,
+          points_per_game: subRule.pointsPerGame,
           games,
           current_game: firstLiveGame?.set_number ?? Math.min(existing.current_game || 1, gamesPerSubMatch),
           winner_side: subWinner,
@@ -528,20 +541,39 @@ export default function SportScorerConsole({
       const curGame = gIdx >= 0 ? curSub.games[gIdx] : curSub.games[0]
       if (!curGame) return
 
+      const subRule = getTableTennisSubMatchRule(
+        curSub.match_type,
+        curGame.target_points || curSub.points_per_game || 11
+      )
+
       if (curGame.status === 'completed') {
-        if (curSub.best_of_games === 1) {
+        if (curSub.best_of_games === 1 && curSub.match_type !== 'singles') {
           curGame.winner_side = null
           curGame.status = 'live'
           curSub.winner_side = null
           curSub.status = 'live'
         } else {
-          toast('error', `${curSub.label} Game ${curGame.set_number} is completed. Switch to the next game or sub-match.`)
+          toast(
+            'error',
+            curSub.match_type === 'singles'
+              ? `${curSub.label} Game ${curGame.set_number} reached the ${subRule.pointsPerGame}-point maximum.`
+              : `${curSub.label} Game ${curGame.set_number} is completed. Switch to the next game or sub-match.`
+          )
           return
         }
       }
 
-      if (side === 'a') curGame.team_a_points += action.pointsDelta
-      else curGame.team_b_points += action.pointsDelta
+      if (side === 'a') {
+        curGame.team_a_points =
+          curSub.match_type === 'singles'
+            ? Math.min(subRule.pointsPerGame, curGame.team_a_points + action.pointsDelta)
+            : curGame.team_a_points + action.pointsDelta
+      } else {
+        curGame.team_b_points =
+          curSub.match_type === 'singles'
+            ? Math.min(subRule.pointsPerGame, curGame.team_b_points + action.pointsDelta)
+            : curGame.team_b_points + action.pointsDelta
+      }
       curGame.status = 'live'
       curSub.status = 'live'
 
@@ -551,7 +583,7 @@ export default function SportScorerConsole({
         initialServe,
         curGame.team_a_points,
         curGame.team_b_points,
-        curGame.target_points || curSub.points_per_game || 11
+        subRule.pointsPerGame
       )
       nextState.serving_side = nextServe
 
@@ -563,8 +595,8 @@ export default function SportScorerConsole({
       const gameWinner = isSetWon(
         curGame.team_a_points,
         curGame.team_b_points,
-        curGame.target_points || curSub.points_per_game || 11,
-        true
+        subRule.pointsPerGame,
+        subRule.winByTwo
       )
 
       if (gameWinner) {
@@ -732,14 +764,29 @@ export default function SportScorerConsole({
       if (!curSub) return
       const curGame = curSub.games.find(g => g.set_number === curSub.current_game) ?? curSub.games[0]
       if (!curGame) return
-      if (side === 'a') curGame.team_a_points = Math.max(0, curGame.team_a_points + delta)
-      else curGame.team_b_points = Math.max(0, curGame.team_b_points + delta)
+      const subRule = getTableTennisSubMatchRule(
+        curSub.match_type,
+        curGame.target_points || curSub.points_per_game || 11
+      )
+      if (delta > 0 && curSub.match_type === 'singles' && curGame.status === 'completed') {
+        toast('error', `${curSub.label} Game ${curGame.set_number} reached the ${subRule.pointsPerGame}-point maximum.`)
+        return
+      }
+      if (side === 'a') {
+        const nextVal = Math.max(0, curGame.team_a_points + delta)
+        curGame.team_a_points =
+          curSub.match_type === 'singles' ? Math.min(subRule.pointsPerGame, nextVal) : nextVal
+      } else {
+        const nextVal = Math.max(0, curGame.team_b_points + delta)
+        curGame.team_b_points =
+          curSub.match_type === 'singles' ? Math.min(subRule.pointsPerGame, nextVal) : nextVal
+      }
 
       const winner = isSetWon(
         curGame.team_a_points,
         curGame.team_b_points,
-        curGame.target_points || curSub.points_per_game || 11,
-        true
+        subRule.pointsPerGame,
+        subRule.winByTwo
       )
       curGame.winner_side = winner
       curGame.status = winner ? 'completed' : 'live'
@@ -1127,7 +1174,7 @@ export default function SportScorerConsole({
                     <option value={5}>Best of 5 Games</option>
                   </select>
                 </Field>
-                <Field label="Points per Game">
+                <Field label="Points per Game (Doubles)">
                   <input
                     type="number"
                     min={1}
@@ -1135,6 +1182,9 @@ export default function SportScorerConsole({
                     value={pointsPerGame}
                     onChange={e => setPointsPerGame(Math.max(1, Number(e.target.value) || 11))}
                   />
+                  <p className="mt-1 text-[11px] text-bark-soft">
+                    Singles always caps at max <strong>11 pts</strong> (first to 11 wins).
+                  </p>
                 </Field>
                 <Field label="First Serve">
                   <select
@@ -1194,15 +1244,17 @@ export default function SportScorerConsole({
                             onChange={e => updateSubMatchDraft(sub.id, { label: e.target.value })}
                           />
                           <select
-                            className="input py-1 px-2 text-xs max-w-[125px]"
+                            className="input py-1 px-2 text-xs max-w-[175px]"
                             value={sub.match_type}
-                            onChange={e =>
+                            onChange={e => {
+                              const nextType = e.target.value as 'singles' | 'doubles'
                               updateSubMatchDraft(sub.id, {
-                                match_type: e.target.value as 'singles' | 'doubles',
+                                match_type: nextType,
+                                points_per_game: getTableTennisSubMatchRule(nextType, pointsPerGame).pointsPerGame,
                               })
-                            }
+                            }}
                           >
-                            <option value="singles">👤 Singles (1v1)</option>
+                            <option value="singles">👤 Singles (Max 11 pts)</option>
                             <option value="doubles">👥 Doubles (2v2)</option>
                           </select>
                         </div>
@@ -1573,8 +1625,8 @@ export default function SportScorerConsole({
                         {sub.players_a.length || sub.players_b.length
                           ? `${sub.players_a.join(' & ') || 'TBD'} vs ${sub.players_b.join(' & ') || 'TBD'}`
                           : sub.match_type === 'doubles'
-                          ? 'Doubles (2v2)'
-                          : 'Singles (1v1)'}
+                          ? `Doubles (${sub.points_per_game || 11} pts)`
+                          : `Singles (Max ${Math.min(11, sub.points_per_game || 11)} pts)`}
                       </p>
                       {curG && (sub.status === 'live' || gA > 0 || gB > 0) && (
                         <p className={`mt-0.5 text-[10px] font-semibold ${isActive ? 'text-amber-300' : 'text-terracotta-deep'}`}>

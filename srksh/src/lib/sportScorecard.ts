@@ -717,6 +717,23 @@ export function getSportConfig(kind: SportKind): SportConfig {
   }
 }
 
+export function getTableTennisSubMatchRule(
+  matchType: 'singles' | 'doubles',
+  configuredPoints = 11
+): { pointsPerGame: number; winByTwo: boolean } {
+  const safePts = Math.max(1, Number(configuredPoints) || 11)
+  if (matchType === 'singles') {
+    return {
+      pointsPerGame: Math.min(11, safePts),
+      winByTwo: false, // 11 is the strict maximum score for singles (e.g. 11-10 wins)
+    }
+  }
+  return {
+    pointsPerGame: safePts,
+    winByTwo: true,
+  }
+}
+
 export function createSubMatch(params: {
   id?: string
   order: number
@@ -730,7 +747,7 @@ export function createSubMatch(params: {
   isFirst?: boolean
 }): SubMatch {
   const bestOfGames = params.bestOfGames ?? 3
-  const pointsPerGame = params.pointsPerGame ?? 11
+  const { pointsPerGame } = getTableTennisSubMatchRule(params.matchType, params.pointsPerGame ?? 11)
   const games: SetDetail[] = Array.from({ length: bestOfGames }, (_, idx) => ({
     set_number: idx + 1,
     team_a_points: 0,
@@ -943,6 +960,28 @@ export function normalizeLiveState(match: SportMatch, kind: SportKind): LiveMatc
         },
       ]
     }
+    if (ls.is_team_tie && Array.isArray(ls.sub_matches) && match.status !== 'completed') {
+      ls.sub_matches = ls.sub_matches.map(sm => {
+        if (sm.match_type !== 'singles') return sm
+        const rule = getTableTennisSubMatchRule('singles', sm.points_per_game || 11)
+        const games = sm.games.map(g => {
+          const t = Math.min(11, g.target_points || rule.pointsPerGame)
+          if (g.status === 'completed' && g.winner_side) return { ...g, target_points: t }
+          const w = isSetWon(g.team_a_points, g.team_b_points, t, rule.winByTwo)
+          return {
+            ...g,
+            target_points: t,
+            winner_side: w,
+            status: (w ? 'completed' : g.status) as SetDetail['status'],
+          }
+        })
+        return {
+          ...sm,
+          points_per_game: rule.pointsPerGame,
+          games,
+        }
+      })
+    }
     return ls
   }
 
@@ -1148,15 +1187,20 @@ export function calculateMatchSituation(
     let isMatchPointB = false
 
     if (activeSub && activeGame && activeGame.status === 'live' && !activeGame.winner_side) {
-      const t = activeGame.target_points || activeSub.points_per_game || 11
+      const subRule = getTableTennisSubMatchRule(
+        activeSub.match_type,
+        activeGame.target_points || activeSub.points_per_game || 11
+      )
+      const t = subRule.pointsPerGame
+      const minLead = subRule.winByTwo ? 2 : 1
       const gamesWonA = activeSub.games.filter(g => g.winner_side === 'a').length
       const gamesWonB = activeSub.games.filter(g => g.winner_side === 'b').length
       const gamesNeeded = Math.ceil((activeSub.best_of_games || 3) / 2)
-      if (activeGame.team_a_points + 1 >= t && activeGame.team_a_points + 1 - activeGame.team_b_points >= 2) {
+      if (activeGame.team_a_points + 1 >= t && activeGame.team_a_points + 1 - activeGame.team_b_points >= minLead) {
         isSetPointA = true
         if (gamesWonA + 1 >= gamesNeeded) isMatchPointA = true
       }
-      if (activeGame.team_b_points + 1 >= t && activeGame.team_b_points + 1 - activeGame.team_a_points >= 2) {
+      if (activeGame.team_b_points + 1 >= t && activeGame.team_b_points + 1 - activeGame.team_a_points >= minLead) {
         isSetPointB = true
         if (gamesWonB + 1 >= gamesNeeded) isMatchPointB = true
       }
