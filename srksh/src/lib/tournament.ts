@@ -587,44 +587,84 @@ export function formatMatchScoreDisplay(
   } else if (type === 'sets') {
     const sA = d.team_a_sets
     const sB = d.team_b_sets
-    const liveSets = d.live_state?.sets ?? []
-    const isSingleMatch = d.live_state?.best_of === 1
-    const currentSet = liveSets.find(s => s.status === 'live') ?? liveSets[Math.max(0, (d.live_state?.current_period ?? 1) - 1)]
+    const liveState = d.live_state
+    if (liveState?.is_team_tie && liveState.sub_matches?.length) {
+      const rubbers = liveState.sub_matches
+      const rA = rubbers.filter(r => r.winner_side === 'a').length
+      const rB = rubbers.filter(r => r.winner_side === 'b').length
+      const activeSub =
+        rubbers.find(r => r.id === liveState.active_sub_match_id) ??
+        rubbers.find(r => r.status === 'live') ??
+        rubbers[0]
+      const activeGame =
+        activeSub?.games.find(g => g.set_number === activeSub.current_game) ??
+        activeSub?.games.find(g => g.status === 'live')
 
-    if (isSingleMatch && currentSet) {
-      aScore = `${currentSet.team_a_points} pts`
-      bScore = `${currentSet.team_b_points} pts`
+      if (match.status === 'live' && activeGame) {
+        aScore = `${rA} (${activeGame.team_a_points})`
+        bScore = `${rB} (${activeGame.team_b_points})`
+      } else {
+        aScore = `${rA} ${rA === 1 ? 'win' : 'wins'}`
+        bScore = `${rB} ${rB === 1 ? 'win' : 'wins'}`
+      }
+
+      const subSummaries = rubbers
+        .filter(r => r.status !== 'upcoming' || r.winner_side || r.games.some(g => g.team_a_points > 0 || g.team_b_points > 0))
+        .map(r => {
+          const gA = r.games.filter(g => g.winner_side === 'a').length
+          const gB = r.games.filter(g => g.winner_side === 'b').length
+          const tag = r.match_type === 'doubles' ? 'D' : 'S'
+          return `${tag}: ${gA}-${gB}`
+        })
+        .join(', ')
+
       if (winner) {
-        const wPts = winner.id === teamA?.id ? currentSet.team_a_points : currentSet.team_b_points
-        const lPts = winner.id === teamA?.id ? currentSet.team_b_points : currentSet.team_a_points
-        defaultSummary = `${winner.name} won ${wPts}-${lPts}`
-      } else if (match.status === 'live') {
-        defaultSummary = `Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
+        defaultSummary = `${winner.name} won ${Math.max(rA, rB)}-${Math.min(rA, rB)}${subSummaries ? ` (${subSummaries})` : ''}`
+      } else if (match.status === 'live' && activeSub && activeGame) {
+        defaultSummary = `${activeSub.label} G${activeGame.set_number}: ${activeGame.team_a_points}-${activeGame.team_b_points}${subSummaries ? ` · ${subSummaries}` : ''}`
+      } else if (subSummaries) {
+        defaultSummary = subSummaries
       }
     } else {
-      if (match.status === 'live' && currentSet) {
-        const setsWonA = sA != null && sA !== '' ? `${sA}` : '0'
-        const setsWonB = sB != null && sB !== '' ? `${sB}` : '0'
-        aScore = `${setsWonA} (${currentSet.team_a_points})`
-        bScore = `${setsWonB} (${currentSet.team_b_points})`
-      } else {
-        if (sA != null && sA !== '') aScore = `${sA} ${Number(sA) === 1 ? 'set' : 'sets'}`
-        if (sB != null && sB !== '') bScore = `${sB} ${Number(sB) === 1 ? 'set' : 'sets'}`
-      }
+      const liveSets = liveState?.sets ?? []
+      const isSingleMatch = liveState?.best_of === 1
+      const currentSet = liveSets.find(s => s.status === 'live') ?? liveSets[Math.max(0, (liveState?.current_period ?? 1) - 1)]
 
-      if (d.set_scores && d.set_scores.length > 0) {
-        const validSets = d.set_scores.filter(Boolean).join(', ')
-        if (validSets) {
-          defaultSummary = winner
-            ? `${winner.name} won (${validSets})`
-            : match.status === 'live' && currentSet
-            ? `Set ${currentSet.set_number} Live: ${currentSet.team_a_points}-${currentSet.team_b_points} · Sets: ${validSets}`
-            : validSets
+      if (isSingleMatch && currentSet) {
+        aScore = `${currentSet.team_a_points} pts`
+        bScore = `${currentSet.team_b_points} pts`
+        if (winner) {
+          const wPts = winner.id === teamA?.id ? currentSet.team_a_points : currentSet.team_b_points
+          const lPts = winner.id === teamA?.id ? currentSet.team_b_points : currentSet.team_a_points
+          defaultSummary = `${winner.name} won ${wPts}-${lPts}`
+        } else if (match.status === 'live') {
+          defaultSummary = `Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
         }
-      } else if (match.status === 'live' && currentSet) {
-        defaultSummary = `Set ${currentSet.set_number} Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
-      } else if (winner) {
-        defaultSummary = `${winner.name} won`
+      } else {
+        if (match.status === 'live' && currentSet) {
+          const setsWonA = sA != null && sA !== '' ? `${sA}` : '0'
+          const setsWonB = sB != null && sB !== '' ? `${sB}` : '0'
+          aScore = `${setsWonA} (${currentSet.team_a_points})`
+          bScore = `${setsWonB} (${currentSet.team_b_points})`
+        } else {
+          if (sA != null && sA !== '') aScore = `${sA} ${Number(sA) === 1 ? 'set' : 'sets'}`
+          if (sB != null && sB !== '') bScore = `${sB} ${Number(sB) === 1 ? 'set' : 'sets'}`
+        }
+
+        if (d.set_scores && d.set_scores.length > 0) {
+          const validSets = d.set_scores.filter(Boolean).join(', ')
+          if (validSets) {
+            defaultSummary = winner
+              ? `${winner.name} won (${validSets})`
+              : match.status === 'live' && currentSet
+              ? `Set ${currentSet.set_number} Live: ${currentSet.team_a_points}-${currentSet.team_b_points} · Sets: ${validSets}`
+              : validSets
+          }
+        } else if (match.status === 'live' && currentSet) {
+          defaultSummary = `Set ${currentSet.set_number} Live: ${currentSet.team_a_points} - ${currentSet.team_b_points}`
+        } else if (winner) {
+          defaultSummary = `${winner.name} won`
+        }
       }
     }
   } else {

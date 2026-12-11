@@ -244,8 +244,22 @@ export default function SportLiveScorecard({
 
   const sets = liveState.sets ?? []
   const periods = liveState.period_scores ?? []
+  const isTeamTie =
+    Boolean(liveState.is_team_tie) &&
+    Array.isArray(liveState.sub_matches) &&
+    liveState.sub_matches.length > 0
+  const subMatches = liveState.sub_matches ?? []
+  const activeSubMatch = isTeamTie
+    ? subMatches.find(sm => sm.id === liveState.active_sub_match_id) ??
+      subMatches.find(sm => sm.status === 'live') ??
+      subMatches[0] ??
+      null
+    : null
+  const displayedSets = isTeamTie && activeSubMatch ? activeSubMatch.games : sets
   const isSingleMatchPoints =
-    config.mode === 'sets' && (liveState.best_of ?? config.defaultBestOf) === 1
+    !isTeamTie &&
+    config.mode === 'sets' &&
+    (liveState.best_of ?? config.defaultBestOf) === 1
   const actionMap = useMemo(() => new Map(config.actions.map(a => [a.type, a])), [config.actions])
 
   const svgWidth = 620
@@ -360,7 +374,13 @@ export default function SportLiveScorecard({
                         {situation.setsWonA}
                       </span>
                       <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        {situation.setsWonA === 1 ? config.periodLabel : `${config.periodLabel}s`}
+                        {isTeamTie
+                          ? situation.setsWonA === 1
+                            ? 'Match'
+                            : 'Matches'
+                          : situation.setsWonA === 1
+                          ? config.periodLabel
+                          : `${config.periodLabel}s`}
                       </span>
                       {situation.currentSet && (
                         <span className="ml-1 rounded-lg bg-slate-800/90 border border-slate-700 px-2.5 py-0.5 text-lg font-extrabold text-white">
@@ -386,14 +406,57 @@ export default function SportLiveScorecard({
               {/* Center VS & Set/Period Pills */}
               <div className="flex flex-col items-center justify-center text-center px-2">
                 <span className="rounded-full bg-slate-800 border border-slate-700 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-slate-300">
-                  {isSingleMatchPoints
+                  {isTeamTie && activeSubMatch
+                    ? `${activeSubMatch.label} · G${situation.currentSet?.set_number ?? 1}`
+                    : isSingleMatchPoints
                     ? 'Single Match'
                     : config.mode === 'sets' && situation.currentSet
                     ? `${config.periodLabel} ${situation.currentSet.set_number}`
                     : liveState.phase_text || config.label}
                 </span>
 
-                {isSingleMatchPoints ? (
+                {isTeamTie ? (
+                  <div className="mt-2 flex flex-col items-center gap-1.5">
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {subMatches.map(sm => {
+                        const isLiveSub = activeSubMatch?.id === sm.id && liveMatch.status === 'live'
+                        const gWonA = sm.games.filter(g => g.winner_side === 'a').length
+                        const gWonB = sm.games.filter(g => g.winner_side === 'b').length
+                        const hasActivity =
+                          sm.status !== 'upcoming' ||
+                          sm.games.some(g => g.team_a_points > 0 || g.team_b_points > 0)
+                        return (
+                          <span
+                            key={sm.id}
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                              isLiveSub
+                                ? 'bg-red-500/20 text-red-200 border border-red-400/40'
+                                : sm.winner_side
+                                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/30'
+                                : 'bg-slate-800 text-slate-300 border border-slate-700'
+                            }`}
+                          >
+                            {sm.label}:{' '}
+                            {hasActivity ? `${gWonA}-${gWonB}` : '—'}
+                          </span>
+                        )
+                      })}
+                    </div>
+                    {activeSubMatch &&
+                      (activeSubMatch.players_a.length > 0 ||
+                        activeSubMatch.players_b.length > 0) && (
+                        <span className="text-[11px] text-slate-300 font-medium">
+                          {activeSubMatch.players_a.filter(Boolean).join(' & ') ||
+                            teamA?.name ||
+                            'Team A'}{' '}
+                          vs{' '}
+                          {activeSubMatch.players_b.filter(Boolean).join(' & ') ||
+                            teamB?.name ||
+                            'Team B'}
+                        </span>
+                      )}
+                  </div>
+                ) : isSingleMatchPoints ? (
                   <span className="mt-2 rounded-md bg-slate-800 text-slate-300 border border-slate-700 px-2.5 py-0.5 text-[11px] font-bold">
                     Target: {situation.currentSet?.target_points ?? liveState.points_per_set ?? config.defaultPointsPerSet} pts
                   </span>
@@ -467,7 +530,13 @@ export default function SportLiveScorecard({
                         {situation.setsWonB}
                       </span>
                       <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        {situation.setsWonB === 1 ? config.periodLabel : `${config.periodLabel}s`}
+                        {isTeamTie
+                          ? situation.setsWonB === 1
+                            ? 'Match'
+                            : 'Matches'
+                          : situation.setsWonB === 1
+                          ? config.periodLabel
+                          : `${config.periodLabel}s`}
                       </span>
                     </div>
                   ) : (
@@ -534,18 +603,114 @@ export default function SportLiveScorecard({
             <div className="grid gap-4 lg:grid-cols-12 items-start">
               {/* LEFT 7/12 */}
               <div className="lg:col-span-7 space-y-4">
+                {/* TEAM BATTLE CHECKLIST (TABLE TENNIS SINGLES & DOUBLES) */}
+                {isTeamTie && (
+                  <div className="rounded-3xl border border-sand bg-white p-4 shadow-soft space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-serif text-sm font-bold text-bark">
+                        Team Battle Checklist
+                      </h4>
+                      <span className="text-[11px] font-semibold text-bark-soft">
+                        {subMatches.filter(sm => sm.winner_side).length}/{subMatches.length} Completed
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {subMatches.map(sm => {
+                        const isActiveSub = activeSubMatch?.id === sm.id
+                        const gWonA = sm.games.filter(g => g.winner_side === 'a').length
+                        const gWonB = sm.games.filter(g => g.winner_side === 'b').length
+                        const pLabelA = sm.players_a.filter(Boolean).join(' & ')
+                        const pLabelB = sm.players_b.filter(Boolean).join(' & ')
+                        const startedGames = sm.games.filter(
+                          g => g.status !== 'upcoming' || g.team_a_points > 0 || g.team_b_points > 0
+                        )
+                        const winnerLabel =
+                          sm.winner_side === 'a'
+                            ? teamA?.name ?? 'Team A'
+                            : sm.winner_side === 'b'
+                            ? teamB?.name ?? 'Team B'
+                            : null
+                        return (
+                          <div
+                            key={sm.id}
+                            className={`rounded-2xl border p-2.5 text-xs transition ${
+                              isActiveSub
+                                ? 'border-amber-400 bg-amber-50/60'
+                                : sm.winner_side
+                                ? 'border-emerald-200 bg-emerald-50/40'
+                                : 'border-sand/70 bg-cream/25'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-bark">
+                                  #{sm.order} {sm.label}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                    sm.match_type === 'doubles'
+                                      ? 'bg-sky-100 text-sky-800'
+                                      : 'bg-cream text-bark-soft border border-sand'
+                                  }`}
+                                >
+                                  {sm.match_type}
+                                </span>
+                                {isActiveSub && liveMatch.status === 'live' && (
+                                  <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                                    LIVE
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-serif text-sm font-black text-terracotta-deep">
+                                  {gWonA} - {gWonB}
+                                </span>
+                                {winnerLabel && (
+                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                    ✓ {winnerLabel}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {(pLabelA || pLabelB || startedGames.length > 0) && (
+                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-bark-soft">
+                                <span>
+                                  {pLabelA || teamA?.name || 'Team A'} vs{' '}
+                                  {pLabelB || teamB?.name || 'Team B'}
+                                </span>
+                                {startedGames.length > 0 && (
+                                  <span className="font-semibold text-bark">
+                                    {startedGames
+                                      .map(g => `${g.team_a_points}-${g.team_b_points}`)
+                                      .join(', ')}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* SET / PERIOD MATRIX TABLE */}
                 <div className="rounded-3xl border border-sand bg-white p-4 shadow-soft overflow-x-auto">
                   <div className="flex items-center justify-between mb-2.5">
                     <h4 className="font-serif text-sm font-bold text-bark">
-                      {isSingleMatchPoints
+                      {isTeamTie && activeSubMatch
+                        ? `${activeSubMatch.label} · Game-by-Game`
+                        : isSingleMatchPoints
                         ? 'Match Scoreboard'
                         : config.mode === 'sets'
                         ? `${config.periodLabel}-by-${config.periodLabel} Scoreboard`
                         : `${config.periodLabel} Breakdown`}
                     </h4>
                     <span className="text-[11px] font-semibold text-bark-soft">
-                      {isSingleMatchPoints
+                      {isTeamTie && activeSubMatch
+                        ? `Best of ${activeSubMatch.best_of_games} (${activeSubMatch.points_per_game} pts)`
+                        : isSingleMatchPoints
                         ? `Single Match (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
                         : config.mode === 'sets'
                         ? `Best of ${liveState.best_of ?? config.defaultBestOf} (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
@@ -558,14 +723,14 @@ export default function SportLiveScorecard({
                       <tr>
                         <th className="px-2.5 py-2">Team</th>
                         {config.mode === 'sets'
-                          ? sets.map(s => (
+                          ? displayedSets.map(s => (
                               <th
                                 key={s.set_number}
                                 className={`px-2 py-2 text-center ${
                                   s.status === 'live' ? 'text-red-600 font-bold' : ''
                                 }`}
                               >
-                                {isSingleMatchPoints ? 'Match' : `S${s.set_number}`}
+                                {isSingleMatchPoints ? 'Match' : isTeamTie ? `G${s.set_number}` : `S${s.set_number}`}
                                 {s.status === 'live' ? '●' : ''}
                               </th>
                             ))
@@ -582,7 +747,7 @@ export default function SportLiveScorecard({
                               </th>
                             ))}
                         <th className="px-2.5 py-2 text-right font-bold text-bark">
-                          {isSingleMatchPoints ? 'Points' : config.mode === 'sets' ? 'Sets' : 'Total'}
+                          {isTeamTie ? 'Games' : isSingleMatchPoints ? 'Points' : config.mode === 'sets' ? 'Sets' : 'Total'}
                         </th>
                       </tr>
                     </thead>
@@ -596,7 +761,7 @@ export default function SportLiveScorecard({
                           )}
                         </td>
                         {config.mode === 'sets'
-                          ? sets.map(s => (
+                          ? displayedSets.map(s => (
                               <td
                                 key={s.set_number}
                                 className={`px-2 py-2.5 text-center font-serif text-sm ${
@@ -618,7 +783,9 @@ export default function SportLiveScorecard({
                               </td>
                             ))}
                         <td className="px-2.5 py-2.5 text-right font-serif text-base font-black text-terracotta-deep">
-                          {isSingleMatchPoints
+                          {isTeamTie && activeSubMatch
+                            ? activeSubMatch.games.filter(g => g.winner_side === 'a').length
+                            : isSingleMatchPoints
                             ? situation.totalScoreA
                             : config.mode === 'sets'
                             ? situation.setsWonA
@@ -634,7 +801,7 @@ export default function SportLiveScorecard({
                           )}
                         </td>
                         {config.mode === 'sets'
-                          ? sets.map(s => (
+                          ? displayedSets.map(s => (
                               <td
                                 key={s.set_number}
                                 className={`px-2 py-2.5 text-center font-serif text-sm ${
@@ -656,7 +823,9 @@ export default function SportLiveScorecard({
                               </td>
                             ))}
                         <td className="px-2.5 py-2.5 text-right font-serif text-base font-black text-terracotta-deep">
-                          {isSingleMatchPoints
+                          {isTeamTie && activeSubMatch
+                            ? activeSubMatch.games.filter(g => g.winner_side === 'b').length
+                            : isSingleMatchPoints
                             ? situation.totalScoreB
                             : config.mode === 'sets'
                             ? situation.setsWonB
@@ -948,7 +1117,9 @@ export default function SportLiveScorecard({
                   <ColourDot colour={teamA?.colour} />
                   <span>{teamA?.name ?? 'Team A'}</span>
                   <span className="font-serif font-black text-terracotta-deep">
-                    {isSingleMatchPoints
+                    {isTeamTie
+                      ? `${situation.setsWonA} wins`
+                      : isSingleMatchPoints
                       ? `${situation.totalScoreA} pts`
                       : config.mode === 'sets'
                       ? `${situation.setsWonA} sets`
@@ -968,7 +1139,9 @@ export default function SportLiveScorecard({
                   <ColourDot colour={teamB?.colour} />
                   <span>{teamB?.name ?? 'Team B'}</span>
                   <span className="font-serif font-black text-terracotta-deep">
-                    {isSingleMatchPoints
+                    {isTeamTie
+                      ? `${situation.setsWonB} wins`
+                      : isSingleMatchPoints
                       ? `${situation.totalScoreB} pts`
                       : config.mode === 'sets'
                       ? `${situation.setsWonB} sets`
@@ -1034,20 +1207,77 @@ export default function SportLiveScorecard({
                   {/* Set / Period Summary Table */}
                   <div className="rounded-3xl border border-sand bg-white p-4 shadow-soft">
                     <h3 className="font-sans text-base font-black uppercase tracking-wider text-bark mb-3">
-                      {config.mode === 'sets' ? 'SET-BY-SET SUMMARY' : 'PERIOD SUMMARY'}
+                      {isTeamTie
+                        ? 'TEAM BATTLE CHECKLIST BREAKDOWN'
+                        : config.mode === 'sets'
+                        ? 'SET-BY-SET SUMMARY'
+                        : 'PERIOD SUMMARY'}
                     </h3>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead className="border-b border-sand bg-cream/40 text-[11px] font-semibold text-bark-soft">
                           <tr>
-                            <th className="px-3 py-2">{config.periodLabel}</th>
+                            <th className="px-3 py-2">{isTeamTie ? 'Match' : config.periodLabel}</th>
                             <th className="px-3 py-2 text-right">{teamA?.name ?? 'Team A'}</th>
                             <th className="px-3 py-2 text-right">{teamB?.name ?? 'Team B'}</th>
-                            <th className="px-3 py-2 text-right">Winner / Margin</th>
+                            <th className="px-3 py-2 text-right">
+                              {isTeamTie ? 'Winner / Game Scores' : 'Winner / Margin'}
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-sand/40">
-                          {config.mode === 'sets'
+                          {isTeamTie
+                            ? subMatches.map(sm => {
+                                const gWonA = sm.games.filter(g => g.winner_side === 'a').length
+                                const gWonB = sm.games.filter(g => g.winner_side === 'b').length
+                                const pLabelA = sm.players_a.filter(Boolean).join(' & ')
+                                const pLabelB = sm.players_b.filter(Boolean).join(' & ')
+                                const wName =
+                                  sm.winner_side === 'a'
+                                    ? teamA?.name ?? 'Team A'
+                                    : sm.winner_side === 'b'
+                                    ? teamB?.name ?? 'Team B'
+                                    : sm.status === 'live'
+                                    ? 'In Progress'
+                                    : 'Upcoming'
+                                const gScores = sm.games
+                                  .filter(
+                                    g =>
+                                      g.status !== 'upcoming' ||
+                                      g.team_a_points > 0 ||
+                                      g.team_b_points > 0
+                                  )
+                                  .map(g => `${g.team_a_points}-${g.team_b_points}`)
+                                  .join(', ')
+                                return (
+                                  <tr key={sm.id}>
+                                    <td className="px-3 py-2">
+                                      <div className="font-bold text-bark">
+                                        #{sm.order} {sm.label}{' '}
+                                        <span className="ml-1 rounded bg-cream px-1.5 py-0.5 text-[10px] uppercase text-bark-soft">
+                                          {sm.match_type}
+                                        </span>
+                                      </div>
+                                      {(pLabelA || pLabelB) && (
+                                        <div className="text-[11px] text-bark-soft mt-0.5">
+                                          {pLabelA || teamA?.name} vs {pLabelB || teamB?.name}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-semibold">
+                                      {gWonA}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-semibold">
+                                      {gWonB}
+                                    </td>
+                                    <td className="px-3 py-2 text-right text-bark-soft">
+                                      {wName}
+                                      {gScores ? ` (${gScores})` : ''}
+                                    </td>
+                                  </tr>
+                                )
+                              })
+                            : config.mode === 'sets'
                             ? sets.map(s => {
                                 const wName =
                                   s.winner_side === 'a'
@@ -1175,16 +1405,27 @@ export default function SportLiveScorecard({
                       }
                     >
                       <option value="all">Full Match Cumulative</option>
-                      {(config.mode === 'sets' ? sets : periods).map(item => {
-                        const num = 'set_number' in item ? item.set_number : item.period
-                        const lbl =
-                          'label' in item ? item.label : `${config.periodLabel} ${item.set_number}`
-                        return (
-                          <option key={num} value={num}>
-                            {lbl}
-                          </option>
-                        )
-                      })}
+                      {isTeamTie
+                        ? subMatches.flatMap(sm =>
+                            sm.games.map(g => {
+                              const code = sm.order * 100 + g.set_number
+                              return (
+                                <option key={code} value={code}>
+                                  {sm.label} · Game {g.set_number}
+                                </option>
+                              )
+                            })
+                          )
+                        : (config.mode === 'sets' ? sets : periods).map(item => {
+                            const num = 'set_number' in item ? item.set_number : item.period
+                            const lbl =
+                              'label' in item ? item.label : `${config.periodLabel} ${item.set_number}`
+                            return (
+                              <option key={num} value={num}>
+                                {lbl}
+                              </option>
+                            )
+                          })}
                     </select>
                   </div>
                 </div>
@@ -1271,7 +1512,22 @@ export default function SportLiveScorecard({
                 </div>
 
                 <div className="space-y-3">
-                  {(config.mode === 'sets'
+                  {(isTeamTie
+                    ? subMatches.flatMap(sm =>
+                        sm.games
+                          .filter(
+                            g =>
+                              g.status !== 'upcoming' ||
+                              g.team_a_points > 0 ||
+                              g.team_b_points > 0
+                          )
+                          .map(g => ({
+                            label: `${sm.label} · G${g.set_number}`,
+                            a: g.team_a_points,
+                            b: g.team_b_points,
+                          }))
+                      )
+                    : config.mode === 'sets'
                     ? sets.map(s => ({
                         label: `${config.periodLabel} ${s.set_number}`,
                         a: s.team_a_points,
@@ -1279,7 +1535,14 @@ export default function SportLiveScorecard({
                       }))
                     : periods.map(p => ({ label: p.label, a: p.team_a, b: p.team_b }))
                   ).map(row => {
-                    const maxRow = Math.max(1, row.a, row.b, config.mode === 'sets' ? 25 : 10)
+                    const maxRow = Math.max(
+                      1,
+                      row.a,
+                      row.b,
+                      config.mode === 'sets'
+                        ? liveState.points_per_set ?? config.defaultPointsPerSet ?? 25
+                        : 10
+                    )
                     return (
                       <div key={row.label} className="space-y-1 text-xs">
                         <div className="flex justify-between font-semibold text-bark">
@@ -1331,7 +1594,9 @@ export default function SportLiveScorecard({
                   <span className="text-bark-soft block text-[11px] uppercase">Sport & Format</span>
                   <p className="font-bold text-bark mt-1">
                     {config.emoji} {resolvedSportName} ·{' '}
-                    {isSingleMatchPoints
+                    {isTeamTie
+                      ? `Team Battle (${subMatches.length} Matches · Best of ${liveState.best_of ?? config.defaultBestOf}, ${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
+                      : isSingleMatchPoints
                       ? `Single Match (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
                       : config.mode === 'sets'
                       ? `Best of ${liveState.best_of ?? config.defaultBestOf} ${config.periodLabel}s (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`

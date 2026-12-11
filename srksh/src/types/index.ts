@@ -73,8 +73,28 @@ export interface PeriodScore {
   team_b: number
 }
 
+export interface SubMatch {
+  id: string
+  order: number
+  label: string
+  match_type: 'singles' | 'doubles'
+  players_a: string[]
+  players_b: string[]
+  best_of_games: number
+  points_per_game: number
+  current_game: number
+  games: SetDetail[]
+  serving_side?: 'a' | 'b' | null
+  winner_side?: 'a' | 'b' | null
+  status: 'upcoming' | 'live' | 'completed'
+  events?: MatchEvent[]
+}
+
 export interface LiveMatchState {
   sport_kind: SportKind
+  is_team_tie?: boolean
+  sub_matches?: SubMatch[]
+  active_sub_match_id?: string | null
   best_of?: number
   points_per_set?: number
   deciding_set_points?: number

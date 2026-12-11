@@ -9,6 +9,9 @@ import {
   Plus,
   Minus,
   Settings2,
+  Trash2,
+  User,
+  Users,
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import type {
@@ -18,6 +21,7 @@ import type {
   Participant,
   Sport,
   SportMatch,
+  SubMatch,
   Team,
 } from '../types'
 import { Modal, ColourDot, useToast } from './ui'
@@ -25,9 +29,13 @@ import { Field } from '../pages/admin/common'
 import {
   calculateMatchSituation,
   calculatePlayerStatsFromEvents,
+  createDefaultTableTennisSubMatches,
   createInitialLiveState,
+  createSubMatch,
+  createTableTennisTieState,
   detectSportKind,
   getSportConfig,
+  getTableTennisServeSide,
   isSetWon,
   normalizeLiveState,
   notifyLiveMatchUpdate,
@@ -98,6 +106,27 @@ export default function SportScorerConsole({
     match.score_data?.live_state?.serving_side ?? 'a'
   )
 
+  // Team Tie (Table Tennis Singles & Doubles checklist) configuration
+  const supportsTeamTie = sportKind === 'table_tennis'
+  const [teamTieMode, setTeamTieMode] = useState<boolean>(() => {
+    const ls = match.score_data?.live_state
+    if (ls?.is_team_tie !== undefined) return Boolean(ls.is_team_tie)
+    return sportKind === 'table_tennis'
+  })
+  const [subMatchDrafts, setSubMatchDrafts] = useState<SubMatch[]>(() => {
+    const ls = match.score_data?.live_state
+    if (ls?.sub_matches?.length) return ls.sub_matches
+    return createDefaultTableTennisSubMatches(3, config.defaultPointsPerSet || 11, 'a')
+  })
+  const [gamesPerSubMatch, setGamesPerSubMatch] = useState<number>(() => {
+    const ls = match.score_data?.live_state
+    return ls?.sub_matches?.[0]?.best_of_games ?? 3
+  })
+  const [pointsPerGame, setPointsPerGame] = useState<number>(() => {
+    const ls = match.score_data?.live_state
+    return ls?.sub_matches?.[0]?.points_per_game ?? (config.defaultPointsPerSet || 11)
+  })
+
   // Player selection per team
   const [playerA, setPlayerA] = useState('')
   const [playerB, setPlayerB] = useState('')
@@ -122,6 +151,18 @@ export default function SportScorerConsole({
     setDecidingSetPoints(normalized.deciding_set_points ?? nextCfg.defaultDecidingSetPoints)
     setPeriodsCount(normalized.total_periods ?? nextCfg.defaultBestOf)
     setServingSide(normalized.serving_side ?? 'a')
+    setTeamTieMode(
+      normalized.is_team_tie !== undefined
+        ? Boolean(normalized.is_team_tie)
+        : nextKind === 'table_tennis'
+    )
+    setSubMatchDrafts(
+      normalized.sub_matches?.length
+        ? normalized.sub_matches
+        : createDefaultTableTennisSubMatches(3, nextCfg.defaultPointsPerSet || 11, normalized.serving_side ?? 'a')
+    )
+    setGamesPerSubMatch(normalized.sub_matches?.[0]?.best_of_games ?? 3)
+    setPointsPerGame(normalized.sub_matches?.[0]?.points_per_game ?? (nextCfg.defaultPointsPerSet || 11))
     setSetupMode(!match.score_data?.live_state && match.status === 'scheduled')
     setFinishSummary(match.score_data?.result_summary ?? '')
     setPlayerOfMatch(match.score_data?.player_of_match ?? '')
@@ -144,7 +185,35 @@ export default function SportScorerConsole({
   )
 
   const isSingleMatchPoints =
-    config.mode === 'sets' && (liveState.best_of ?? config.defaultBestOf) === 1
+    !liveState.is_team_tie &&
+    config.mode === 'sets' &&
+    (liveState.best_of ?? config.defaultBestOf) === 1
+
+  const isTeamTie = Boolean(liveState.is_team_tie && liveState.sub_matches?.length)
+  const activeSubMatch = useMemo(() => {
+    if (!isTeamTie || !liveState.sub_matches?.length) return null
+    return (
+      liveState.sub_matches.find(s => s.id === liveState.active_sub_match_id) ??
+      liveState.sub_matches.find(s => s.status === 'live') ??
+      liveState.sub_matches[0]
+    )
+  }, [isTeamTie, liveState.sub_matches, liveState.active_sub_match_id])
+
+  // Auto-select assigned singles player when active sub-match changes
+  useEffect(() => {
+    if (!activeSubMatch) return
+    if (activeSubMatch.match_type === 'singles') {
+      setPlayerA(activeSubMatch.players_a[0] ?? '')
+      setPlayerB(activeSubMatch.players_b[0] ?? '')
+    } else {
+      setPlayerA(prev =>
+        activeSubMatch.players_a.includes(prev) ? prev : activeSubMatch.players_a[0] ?? ''
+      )
+      setPlayerB(prev =>
+        activeSubMatch.players_b.includes(prev) ? prev : activeSubMatch.players_b[0] ?? ''
+      )
+    }
+  }, [activeSubMatch?.id, activeSubMatch?.match_type])
 
   const playerStats = useMemo(
     () => calculatePlayerStatsFromEvents(liveState.events ?? [], config, teamA, teamB),
@@ -159,7 +228,16 @@ export default function SportScorerConsole({
       live_state: nextState,
     }
 
-    if (config.mode === 'sets') {
+    if (nextState.is_team_tie && nextState.sub_matches?.length) {
+      const subs = nextState.sub_matches
+      base.team_a_sets = subs.filter(s => s.winner_side === 'a').length
+      base.team_b_sets = subs.filter(s => s.winner_side === 'b').length
+      base.set_scores = subs.map(s => {
+        const gA = s.games.filter(g => g.winner_side === 'a').length
+        const gB = s.games.filter(g => g.winner_side === 'b').length
+        return `${gA}-${gB}`
+      })
+    } else if (config.mode === 'sets') {
       const sets = nextState.sets ?? []
       const setsWonA = sets.filter(s => s.winner_side === 'a').length
       const setsWonB = sets.filter(s => s.winner_side === 'b').length
@@ -211,7 +289,78 @@ export default function SportScorerConsole({
     }
   }
 
+  function addSubMatchDraft(type: 'singles' | 'doubles') {
+    const countOfType = subMatchDrafts.filter(s => s.match_type === type).length + 1
+    const label = type === 'singles' ? `Singles ${countOfType}` : countOfType === 1 ? 'Doubles' : `Doubles ${countOfType}`
+    setSubMatchDrafts(prev => [
+      ...prev,
+      createSubMatch({
+        order: prev.length + 1,
+        label,
+        matchType: type,
+        bestOfGames: gamesPerSubMatch,
+        pointsPerGame,
+        servingSide,
+        isFirst: prev.length === 0,
+      }),
+    ])
+  }
+
+  function removeSubMatchDraft(id: string) {
+    setSubMatchDrafts(prev =>
+      prev
+        .filter(s => s.id !== id)
+        .map((s, idx) => ({ ...s, order: idx + 1 }))
+    )
+  }
+
+  function updateSubMatchDraft(id: string, patch: Partial<SubMatch>) {
+    setSubMatchDrafts(prev => prev.map(s => (s.id === id ? { ...s, ...patch } : s)))
+  }
+
+  function updateSubMatchPlayer(id: string, side: 'a' | 'b', slotIdx: number, val: string) {
+    setSubMatchDrafts(prev =>
+      prev.map(s => {
+        if (s.id !== id) return s
+        const arr = side === 'a' ? [...s.players_a] : [...s.players_b]
+        arr[slotIdx] = val
+        return side === 'a' ? { ...s, players_a: arr } : { ...s, players_b: arr }
+      })
+    )
+  }
+
   async function handleStartLiveScoring() {
+    if (supportsTeamTie && teamTieMode) {
+      if (subMatchDrafts.length === 0) {
+        toast('error', 'Add at least 1 Singles or Doubles match to the checklist.')
+        return
+      }
+      const rebuilt = subMatchDrafts.map((s, idx) =>
+        createSubMatch({
+          id: s.id,
+          order: idx + 1,
+          label: s.label.trim() || (s.match_type === 'singles' ? `Singles ${idx + 1}` : 'Doubles'),
+          matchType: s.match_type,
+          playersA: s.players_a.map(p => p.trim()).filter(Boolean),
+          playersB: s.players_b.map(p => p.trim()).filter(Boolean),
+          bestOfGames: gamesPerSubMatch,
+          pointsPerGame,
+          servingSide,
+          isFirst: idx === 0,
+        })
+      )
+      const initial = createTableTennisTieState({
+        subMatches: rebuilt,
+        bestOfGames: gamesPerSubMatch,
+        pointsPerGame,
+        servingSide,
+      })
+      await persistState(initial, { status: 'live' })
+      setSetupMode(false)
+      toast('success', `Table Tennis team battle started (${rebuilt.length} matches)!`)
+      return
+    }
+
     const initial = createInitialLiveState(sportKind, {
       bestOf,
       pointsPerSet,
@@ -225,6 +374,83 @@ export default function SportScorerConsole({
   }
 
   async function handleApplyRulesKeepScore() {
+    if (supportsTeamTie && teamTieMode) {
+      if (subMatchDrafts.length === 0) {
+        toast('error', 'Add at least 1 Singles or Doubles match to the checklist.')
+        return
+      }
+      const nextState: LiveMatchState = structuredClone(liveState)
+      const prevMap = new Map((nextState.sub_matches ?? []).map(s => [s.id, s]))
+      const mergedSubs: SubMatch[] = subMatchDrafts.map((draft, idx) => {
+        const existing = prevMap.get(draft.id)
+        const cleanA = draft.players_a.map(p => p.trim()).filter(Boolean)
+        const cleanB = draft.players_b.map(p => p.trim()).filter(Boolean)
+        if (!existing) {
+          return createSubMatch({
+            id: draft.id,
+            order: idx + 1,
+            label: draft.label.trim() || `Match ${idx + 1}`,
+            matchType: draft.match_type,
+            playersA: cleanA,
+            playersB: cleanB,
+            bestOfGames: gamesPerSubMatch,
+            pointsPerGame,
+            servingSide,
+            isFirst: idx === 0,
+          })
+        }
+        const games = Array.from({ length: gamesPerSubMatch }, (_, gIdx) => {
+          const eg = existing.games[gIdx]
+          const aPts = eg?.team_a_points ?? 0
+          const bPts = eg?.team_b_points ?? 0
+          const w = isSetWon(aPts, bPts, pointsPerGame, true)
+          return {
+            set_number: gIdx + 1,
+            team_a_points: aPts,
+            team_b_points: bPts,
+            winner_side: w,
+            target_points: pointsPerGame,
+            status: (w ? 'completed' : gIdx === 0 || aPts > 0 || bPts > 0 ? 'live' : 'upcoming') as
+              | 'upcoming'
+              | 'live'
+              | 'completed',
+          }
+        })
+        const gA = games.filter(g => g.winner_side === 'a').length
+        const gB = games.filter(g => g.winner_side === 'b').length
+        const needed = Math.ceil(gamesPerSubMatch / 2)
+        const subWinner: 'a' | 'b' | null = gA >= needed ? 'a' : gB >= needed ? 'b' : null
+        const firstLiveGame = games.find(g => g.status === 'live')
+        return {
+          ...existing,
+          order: idx + 1,
+          label: draft.label.trim() || existing.label,
+          match_type: draft.match_type,
+          players_a: cleanA,
+          players_b: cleanB,
+          best_of_games: gamesPerSubMatch,
+          points_per_game: pointsPerGame,
+          games,
+          current_game: firstLiveGame?.set_number ?? Math.min(existing.current_game || 1, gamesPerSubMatch),
+          winner_side: subWinner,
+          status: subWinner ? 'completed' : existing.status === 'completed' ? 'live' : existing.status,
+        }
+      })
+      nextState.is_team_tie = true
+      nextState.sub_matches = mergedSubs
+      nextState.best_of = mergedSubs.length
+      nextState.total_periods = mergedSubs.length
+      nextState.points_per_set = pointsPerGame
+      nextState.deciding_set_points = pointsPerGame
+      if (!mergedSubs.some(s => s.id === nextState.active_sub_match_id)) {
+        nextState.active_sub_match_id = mergedSubs[0]?.id ?? null
+      }
+      await persistState(nextState, { status: match.status === 'completed' ? 'live' : match.status })
+      setSetupMode(false)
+      toast('success', 'Checklist & rules updated while keeping current scores!')
+      return
+    }
+
     const nextState: LiveMatchState = structuredClone(liveState)
     if (config.mode === 'sets') {
       const targetDeciding = bestOf === 1 ? pointsPerSet : decidingSetPoints
@@ -248,6 +474,7 @@ export default function SportScorerConsole({
         }
       })
       const firstLive = updatedSets.find(s => s.status === 'live')
+      nextState.is_team_tie = false
       nextState.best_of = bestOf
       nextState.points_per_set = pointsPerSet
       nextState.deciding_set_points = targetDeciding
@@ -263,6 +490,23 @@ export default function SportScorerConsole({
     toast('success', 'Rules updated while keeping current score!')
   }
 
+  async function handleSelectSubMatch(subId: string) {
+    const nextState: LiveMatchState = structuredClone(liveState)
+    const subs = nextState.sub_matches ?? []
+    const target = subs.find(s => s.id === subId)
+    if (!target) return
+    if (target.status === 'upcoming') {
+      target.status = 'live'
+      if (target.games[0] && target.games[0].status === 'upcoming') {
+        target.games[0].status = 'live'
+      }
+    }
+    nextState.active_sub_match_id = subId
+    nextState.serving_side = target.serving_side ?? nextState.serving_side ?? 'a'
+    nextState.phase_text = target.label
+    await persistState(nextState)
+  }
+
   async function handleRecordAction(side: 'a' | 'b', action: SportActionDef) {
     const actingTeam = side === 'a' ? teamA : teamB
     const actingPlayer = (side === 'a' ? playerA : playerB).trim()
@@ -272,8 +516,94 @@ export default function SportScorerConsole({
     let scoreAAfter = 0
     let scoreBAfter = 0
     let periodLabel = `${config.periodLabel} ${nextState.current_period}`
+    let eventPeriod = nextState.current_period
 
-    if (config.mode === 'sets') {
+    if (nextState.is_team_tie && nextState.sub_matches && nextState.sub_matches.length > 0) {
+      const subs = nextState.sub_matches
+      const subIdx = subs.findIndex(s => s.id === nextState.active_sub_match_id)
+      const curSub = subIdx >= 0 ? subs[subIdx] : subs[0]
+      if (!curSub) return
+
+      const gIdx = curSub.games.findIndex(g => g.set_number === curSub.current_game)
+      const curGame = gIdx >= 0 ? curSub.games[gIdx] : curSub.games[0]
+      if (!curGame) return
+
+      if (curGame.status === 'completed') {
+        if (curSub.best_of_games === 1) {
+          curGame.winner_side = null
+          curGame.status = 'live'
+          curSub.winner_side = null
+          curSub.status = 'live'
+        } else {
+          toast('error', `${curSub.label} Game ${curGame.set_number} is completed. Switch to the next game or sub-match.`)
+          return
+        }
+      }
+
+      if (side === 'a') curGame.team_a_points += action.pointsDelta
+      else curGame.team_b_points += action.pointsDelta
+      curGame.status = 'live'
+      curSub.status = 'live'
+
+      // Table Tennis serve rotation: every 2 points, or every 1 point at deuce (10-10)
+      const initialServe = curSub.serving_side ?? 'a'
+      const nextServe = getTableTennisServeSide(
+        initialServe,
+        curGame.team_a_points,
+        curGame.team_b_points,
+        curGame.target_points || curSub.points_per_game || 11
+      )
+      nextState.serving_side = nextServe
+
+      scoreAAfter = curGame.team_a_points
+      scoreBAfter = curGame.team_b_points
+      periodLabel = `${curSub.label} · G${curGame.set_number}`
+      eventPeriod = curSub.order * 100 + curGame.set_number
+
+      const gameWinner = isSetWon(
+        curGame.team_a_points,
+        curGame.team_b_points,
+        curGame.target_points || curSub.points_per_game || 11,
+        true
+      )
+
+      if (gameWinner) {
+        curGame.winner_side = gameWinner
+        curGame.status = 'completed'
+        const gWonA = curSub.games.filter(g => g.winner_side === 'a').length
+        const gWonB = curSub.games.filter(g => g.winner_side === 'b').length
+        const gNeeded = Math.ceil((curSub.best_of_games || 3) / 2)
+        const wTeam = gameWinner === 'a' ? teamA : teamB
+        toast('success', `${wTeam?.name ?? 'Team'} won ${curSub.label} Game ${curGame.set_number} (${curGame.team_a_points}-${curGame.team_b_points})!`)
+
+        if (gWonA >= gNeeded || gWonB >= gNeeded) {
+          curSub.winner_side = gWonA >= gNeeded ? 'a' : 'b'
+          curSub.status = 'completed'
+          const subWinnerName = curSub.winner_side === 'a' ? teamA?.name : teamB?.name
+          toast('success', `${subWinnerName ?? 'Team'} won ${curSub.label} (${gWonA}-${gWonB})!`)
+
+          // Advance to next upcoming sub-match if available
+          const nextSub = subs.find((s, idx) => idx > (subIdx >= 0 ? subIdx : 0) && s.status !== 'completed')
+          if (nextSub) {
+            nextSub.status = 'live'
+            if (nextSub.games[0] && nextSub.games[0].status === 'upcoming') {
+              nextSub.games[0].status = 'live'
+            }
+            nextState.active_sub_match_id = nextSub.id
+            nextState.phase_text = nextSub.label
+          } else if (subs.every(s => s.status === 'completed')) {
+            openFinishDialogWithDefaults(nextState)
+          }
+        } else {
+          const nextGame = curSub.games[gIdx + 1]
+          if (nextGame && nextGame.status === 'upcoming') {
+            nextGame.status = 'live'
+            curSub.current_game = nextGame.set_number
+            nextState.serving_side = nextGame.set_number % 2 === 1 ? initialServe : initialServe === 'a' ? 'b' : 'a'
+          }
+        }
+      }
+    } else if (config.mode === 'sets') {
       const sets = nextState.sets ?? []
       let curIdx = sets.findIndex(s => s.set_number === nextState.current_period)
       if (curIdx < 0) curIdx = 0
@@ -366,7 +696,7 @@ export default function SportScorerConsole({
     const ev: MatchEvent = {
       id: crypto.randomUUID(),
       timestamp: new Date().toISOString(),
-      period: nextState.current_period,
+      period: eventPeriod,
       period_label: periodLabel,
       team_id: actingTeam?.id ?? null,
       team_side: side,
@@ -380,6 +710,12 @@ export default function SportScorerConsole({
       commentary,
     }
 
+    if (nextState.is_team_tie && nextState.sub_matches?.length) {
+      const subTarget = nextState.sub_matches.find(s => s.id === nextState.active_sub_match_id) ?? nextState.sub_matches[0]
+      if (subTarget) {
+        subTarget.events = [...(subTarget.events ?? []), ev]
+      }
+    }
     nextState.events = [...(nextState.events ?? []), ev]
     if (side === 'a') setAssistA('')
     else setAssistB('')
@@ -389,7 +725,31 @@ export default function SportScorerConsole({
 
   async function handleQuickAdjust(side: 'a' | 'b', delta: number) {
     const nextState: LiveMatchState = structuredClone(liveState)
-    if (config.mode === 'sets') {
+    if (nextState.is_team_tie && nextState.sub_matches?.length) {
+      const curSub =
+        nextState.sub_matches.find(s => s.id === nextState.active_sub_match_id) ??
+        nextState.sub_matches[0]
+      if (!curSub) return
+      const curGame = curSub.games.find(g => g.set_number === curSub.current_game) ?? curSub.games[0]
+      if (!curGame) return
+      if (side === 'a') curGame.team_a_points = Math.max(0, curGame.team_a_points + delta)
+      else curGame.team_b_points = Math.max(0, curGame.team_b_points + delta)
+
+      const winner = isSetWon(
+        curGame.team_a_points,
+        curGame.team_b_points,
+        curGame.target_points || curSub.points_per_game || 11,
+        true
+      )
+      curGame.winner_side = winner
+      curGame.status = winner ? 'completed' : 'live'
+
+      const gA = curSub.games.filter(g => g.winner_side === 'a').length
+      const gB = curSub.games.filter(g => g.winner_side === 'b').length
+      const gNeeded = Math.ceil((curSub.best_of_games || 3) / 2)
+      curSub.winner_side = gA >= gNeeded ? 'a' : gB >= gNeeded ? 'b' : null
+      curSub.status = curSub.winner_side ? 'completed' : 'live'
+    } else if (config.mode === 'sets') {
       const sets = nextState.sets ?? []
       const curSet = sets.find(s => s.set_number === nextState.current_period) ?? sets[0]
       if (!curSet) return
@@ -421,7 +781,38 @@ export default function SportScorerConsole({
     const nextState: LiveMatchState = structuredClone(liveState)
     nextState.events = events.slice(0, -1)
 
-    if (config.mode === 'sets') {
+    if (nextState.is_team_tie && nextState.sub_matches?.length) {
+      const targetOrder = Math.floor(last.period / 100)
+      const targetGameNum = last.period % 100
+      const targetSub =
+        nextState.sub_matches.find(s => s.order === targetOrder) ??
+        nextState.sub_matches.find(s => s.id === nextState.active_sub_match_id) ??
+        nextState.sub_matches[0]
+      if (targetSub) {
+        const targetGame = targetSub.games.find(g => g.set_number === targetGameNum) ?? targetSub.games[0]
+        if (targetGame) {
+          if (last.team_side === 'a') {
+            targetGame.team_a_points = Math.max(0, targetGame.team_a_points - (last.points_delta || 0))
+          } else {
+            targetGame.team_b_points = Math.max(0, targetGame.team_b_points - (last.points_delta || 0))
+          }
+          targetGame.winner_side = null
+          targetGame.status = 'live'
+          targetSub.current_game = targetGame.set_number
+          targetSub.winner_side = null
+          targetSub.status = 'live'
+          targetSub.events = (targetSub.events ?? []).filter(e => e.id !== last.id)
+          nextState.active_sub_match_id = targetSub.id
+          nextState.phase_text = targetSub.label
+          nextState.serving_side = getTableTennisServeSide(
+            targetSub.serving_side ?? 'a',
+            targetGame.team_a_points,
+            targetGame.team_b_points,
+            targetGame.target_points || targetSub.points_per_game || 11
+          )
+        }
+      }
+    } else if (config.mode === 'sets') {
       const sets = nextState.sets ?? []
       const targetSet = sets.find(s => s.set_number === last.period)
       if (targetSet) {
@@ -459,9 +850,12 @@ export default function SportScorerConsole({
   }
 
   async function handleToggleServe() {
-    const nextState: LiveMatchState = {
-      ...liveState,
-      serving_side: liveState.serving_side === 'a' ? 'b' : 'a',
+    const nextState: LiveMatchState = structuredClone(liveState)
+    const flipped: 'a' | 'b' = nextState.serving_side === 'a' ? 'b' : 'a'
+    nextState.serving_side = flipped
+    if (nextState.is_team_tie && nextState.sub_matches?.length) {
+      const curSub = nextState.sub_matches.find(s => s.id === nextState.active_sub_match_id)
+      if (curSub) curSub.serving_side = flipped
     }
     await persistState(nextState)
   }
@@ -475,8 +869,10 @@ export default function SportScorerConsole({
     const ev: MatchEvent = {
       id: crypto.randomUUID(),
       timestamp: new Date().toISOString(),
-      period: nextState.current_period,
-      period_label: `${config.periodLabel} ${nextState.current_period}`,
+      period: activeSubMatch ? activeSubMatch.order * 100 + activeSubMatch.current_game : nextState.current_period,
+      period_label: activeSubMatch
+        ? `${activeSubMatch.label} · G${activeSubMatch.current_game}`
+        : `${config.periodLabel} ${nextState.current_period}`,
       team_id: (side === 'a' ? teamA?.id : teamB?.id) ?? null,
       team_side: side,
       action_type: 'timeout',
@@ -493,16 +889,25 @@ export default function SportScorerConsole({
 
   async function handleSelectSetOrPeriod(periodNum: number) {
     const nextState: LiveMatchState = structuredClone(liveState)
-    nextState.current_period = periodNum
-    if (config.mode === 'sets') {
-      const sets = nextState.sets ?? []
-      const target = sets.find(s => s.set_number === periodNum)
-      if (target && target.status === 'upcoming') target.status = 'live'
-      nextState.phase_text = `${config.periodLabel} ${periodNum}`
+    if (nextState.is_team_tie && nextState.sub_matches?.length) {
+      const curSub = nextState.sub_matches.find(s => s.id === nextState.active_sub_match_id)
+      if (curSub) {
+        curSub.current_game = periodNum
+        const g = curSub.games.find(x => x.set_number === periodNum)
+        if (g && g.status === 'upcoming') g.status = 'live'
+      }
     } else {
-      const periods = nextState.period_scores ?? []
-      const target = periods.find(p => p.period === periodNum)
-      nextState.phase_text = target?.label ?? `${config.periodLabel} ${periodNum}`
+      nextState.current_period = periodNum
+      if (config.mode === 'sets') {
+        const sets = nextState.sets ?? []
+        const target = sets.find(s => s.set_number === periodNum)
+        if (target && target.status === 'upcoming') target.status = 'live'
+        nextState.phase_text = `${config.periodLabel} ${periodNum}`
+      } else {
+        const periods = nextState.period_scores ?? []
+        const target = periods.find(p => p.period === periodNum)
+        nextState.phase_text = target?.label ?? `${config.periodLabel} ${periodNum}`
+      }
     }
     await persistState(nextState)
   }
@@ -510,6 +915,44 @@ export default function SportScorerConsole({
   async function handleCompleteCurrentSetManually() {
     if (config.mode !== 'sets') return
     const nextState: LiveMatchState = structuredClone(liveState)
+    if (nextState.is_team_tie && nextState.sub_matches?.length) {
+      const subs = nextState.sub_matches
+      const curSubIdx = subs.findIndex(s => s.id === nextState.active_sub_match_id)
+      const curSub = curSubIdx >= 0 ? subs[curSubIdx] : subs[0]
+      if (!curSub) return
+      const curGame = curSub.games.find(g => g.set_number === curSub.current_game)
+      if (!curGame) return
+      if (curGame.team_a_points === curGame.team_b_points) {
+        toast('error', 'Cannot close a tied game. Score the winning point first.')
+        return
+      }
+      curGame.winner_side = curGame.team_a_points > curGame.team_b_points ? 'a' : 'b'
+      curGame.status = 'completed'
+      const gA = curSub.games.filter(g => g.winner_side === 'a').length
+      const gB = curSub.games.filter(g => g.winner_side === 'b').length
+      const needed = Math.ceil((curSub.best_of_games || 3) / 2)
+      if (gA >= needed || gB >= needed) {
+        curSub.winner_side = gA >= needed ? 'a' : 'b'
+        curSub.status = 'completed'
+        const nextSub = subs.find((s, idx) => idx > (curSubIdx >= 0 ? curSubIdx : 0) && s.status !== 'completed')
+        if (nextSub) {
+          nextSub.status = 'live'
+          if (nextSub.games[0] && nextSub.games[0].status === 'upcoming') nextSub.games[0].status = 'live'
+          nextState.active_sub_match_id = nextSub.id
+          nextState.phase_text = nextSub.label
+        }
+      } else {
+        const nextGame = curSub.games.find(g => g.set_number === curGame.set_number + 1)
+        if (nextGame) {
+          nextGame.status = 'live'
+          curSub.current_game = nextGame.set_number
+        }
+      }
+      await persistState(nextState)
+      toast('success', `${curSub.label} Game ${curGame.set_number} marked complete.`)
+      return
+    }
+
     const sets = nextState.sets ?? []
     const cur = sets.find(s => s.set_number === nextState.current_period)
     if (!cur) return
@@ -531,10 +974,31 @@ export default function SportScorerConsole({
 
   function openFinishDialogWithDefaults(stateArg: LiveMatchState = liveState) {
     const sit = calculateMatchSituation(stateArg, match, config, teamA, teamB)
-    const singleMatch = config.mode === 'sets' && (stateArg.best_of ?? config.defaultBestOf) === 1
+    const singleMatch =
+      !stateArg.is_team_tie &&
+      config.mode === 'sets' &&
+      (stateArg.best_of ?? config.defaultBestOf) === 1
     let wId = ''
     let sum = ''
-    if (config.mode === 'sets' && !singleMatch) {
+    if (stateArg.is_team_tie && stateArg.sub_matches?.length) {
+      const subParts = stateArg.sub_matches
+        .filter(s => s.status !== 'upcoming' || s.winner_side)
+        .map(s => {
+          const gA = s.games.filter(g => g.winner_side === 'a').length
+          const gB = s.games.filter(g => g.winner_side === 'b').length
+          return `${s.label}: ${gA}-${gB}`
+        })
+        .join(', ')
+      if (sit.setsWonA > sit.setsWonB && teamA) {
+        wId = teamA.id
+        sum = `${teamA.name} won ${sit.setsWonA}-${sit.setsWonB}${subParts ? ` (${subParts})` : ''}`
+      } else if (sit.setsWonB > sit.setsWonA && teamB) {
+        wId = teamB.id
+        sum = `${teamB.name} won ${sit.setsWonB}-${sit.setsWonA}${subParts ? ` (${subParts})` : ''}`
+      } else {
+        sum = `Tie ${sit.setsWonA}-${sit.setsWonB}${subParts ? ` (${subParts})` : ''}`
+      }
+    } else if (config.mode === 'sets' && !singleMatch) {
       const setStr = (stateArg.sets ?? [])
         .filter(s => s.status !== 'upcoming' || s.team_a_points > 0 || s.team_b_points > 0)
         .map(s => `${s.team_a_points}-${s.team_b_points}`)
@@ -616,7 +1080,211 @@ export default function SportScorerConsole({
             </p>
           </div>
 
-          {config.mode === 'sets' ? (
+          {supportsTeamTie && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setTeamTieMode(true)}
+                className={`flex-1 rounded-2xl border p-3 text-left text-xs transition ${
+                  teamTieMode
+                    ? 'border-bark bg-bark text-ivory font-bold shadow-sm'
+                    : 'border-sand bg-white text-bark hover:bg-sand/40'
+                }`}
+              >
+                <div className="text-sm font-bold">🏓 Team Battle Checklist (Singles &amp; Doubles)</div>
+                <p className={`mt-0.5 text-[11px] ${teamTieMode ? 'text-ivory/80' : 'text-bark-soft'}`}>
+                  2 Singles + 1 Doubles (or custom) inside one team battle.
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamTieMode(false)}
+                className={`flex-1 rounded-2xl border p-3 text-left text-xs transition ${
+                  !teamTieMode
+                    ? 'border-bark bg-bark text-ivory font-bold shadow-sm'
+                    : 'border-sand bg-white text-bark hover:bg-sand/40'
+                }`}
+              >
+                <div className="text-sm font-bold">👤 Single Match (1 Contest)</div>
+                <p className={`mt-0.5 text-[11px] ${!teamTieMode ? 'text-ivory/80' : 'text-bark-soft'}`}>
+                  Score a standalone Best-of-3 / Best-of-5 match.
+                </p>
+              </button>
+            </div>
+          )}
+
+          {supportsTeamTie && teamTieMode ? (
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-3 rounded-2xl border border-sand bg-cream/40 p-4">
+                <Field label="Games per Sub-Match">
+                  <select
+                    className="input"
+                    value={gamesPerSubMatch}
+                    onChange={e => setGamesPerSubMatch(Number(e.target.value))}
+                  >
+                    <option value={1}>1 Game (Single Game)</option>
+                    <option value={3}>Best of 3 Games</option>
+                    <option value={5}>Best of 5 Games</option>
+                  </select>
+                </Field>
+                <Field label="Points per Game">
+                  <input
+                    type="number"
+                    min={1}
+                    className="input"
+                    value={pointsPerGame}
+                    onChange={e => setPointsPerGame(Math.max(1, Number(e.target.value) || 11))}
+                  />
+                </Field>
+                <Field label="First Serve">
+                  <select
+                    className="input"
+                    value={servingSide}
+                    onChange={e => setServingSide(e.target.value as 'a' | 'b')}
+                  >
+                    <option value="a">{teamA?.name ?? 'Team A'}</option>
+                    <option value="b">{teamB?.name ?? 'Team B'}</option>
+                  </select>
+                </Field>
+              </div>
+
+              {/* Checklist Builder */}
+              <div className="rounded-2xl border border-sand bg-white p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-serif text-base font-bold text-bark">
+                      Team Battle Match Checklist ({subMatchDrafts.length} matches)
+                    </h4>
+                    <p className="text-xs text-bark-soft">
+                      Assign players for each Singles and Doubles match inside this team battle.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => addSubMatchDraft('singles')}
+                      className="btn-outline btn-sm text-xs flex items-center gap-1"
+                    >
+                      <User className="h-3.5 w-3.5" />+ Add Singles
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addSubMatchDraft('doubles')}
+                      className="btn-outline btn-sm text-xs flex items-center gap-1"
+                    >
+                      <Users className="h-3.5 w-3.5" />+ Add Doubles
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {subMatchDrafts.map((sub, idx) => (
+                    <div
+                      key={sub.id}
+                      className="rounded-2xl border border-sand/80 bg-cream/30 p-3 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-bark text-ivory text-xs font-bold">
+                            {idx + 1}
+                          </span>
+                          <input
+                            className="input py-1 px-2.5 text-xs font-bold max-w-[160px]"
+                            value={sub.label}
+                            onChange={e => updateSubMatchDraft(sub.id, { label: e.target.value })}
+                          />
+                          <select
+                            className="input py-1 px-2 text-xs max-w-[125px]"
+                            value={sub.match_type}
+                            onChange={e =>
+                              updateSubMatchDraft(sub.id, {
+                                match_type: e.target.value as 'singles' | 'doubles',
+                              })
+                            }
+                          >
+                            <option value="singles">👤 Singles (1v1)</option>
+                            <option value="doubles">👥 Doubles (2v2)</option>
+                          </select>
+                        </div>
+
+                        {subMatchDrafts.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeSubMatchDraft(sub.id)}
+                            className="rounded-full p-1 text-red-600 hover:bg-red-50"
+                            title="Remove sub-match"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {/* Team A Players */}
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-bold text-bark flex items-center gap-1.5">
+                            <ColourDot colour={teamA?.colour} />
+                            {teamA?.name ?? 'Team A'} {sub.match_type === 'doubles' ? 'Pair' : 'Player'}
+                          </p>
+                          <input
+                            list={`tt-roster-a-${match.id}`}
+                            className="input py-1.5 text-xs"
+                            placeholder={sub.match_type === 'doubles' ? 'Player 1 (optional)' : 'Select or type player'}
+                            value={sub.players_a[0] ?? ''}
+                            onChange={e => updateSubMatchPlayer(sub.id, 'a', 0, e.target.value)}
+                          />
+                          {sub.match_type === 'doubles' && (
+                            <input
+                              list={`tt-roster-a-${match.id}`}
+                              className="input py-1.5 text-xs"
+                              placeholder="Player 2 (partner)"
+                              value={sub.players_a[1] ?? ''}
+                              onChange={e => updateSubMatchPlayer(sub.id, 'a', 1, e.target.value)}
+                            />
+                          )}
+                        </div>
+
+                        {/* Team B Players */}
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-bold text-bark flex items-center gap-1.5">
+                            <ColourDot colour={teamB?.colour} />
+                            {teamB?.name ?? 'Team B'} {sub.match_type === 'doubles' ? 'Pair' : 'Player'}
+                          </p>
+                          <input
+                            list={`tt-roster-b-${match.id}`}
+                            className="input py-1.5 text-xs"
+                            placeholder={sub.match_type === 'doubles' ? 'Player 1 (optional)' : 'Select or type player'}
+                            value={sub.players_b[0] ?? ''}
+                            onChange={e => updateSubMatchPlayer(sub.id, 'b', 0, e.target.value)}
+                          />
+                          {sub.match_type === 'doubles' && (
+                            <input
+                              list={`tt-roster-b-${match.id}`}
+                              className="input py-1.5 text-xs"
+                              placeholder="Player 2 (partner)"
+                              value={sub.players_b[1] ?? ''}
+                              onChange={e => updateSubMatchPlayer(sub.id, 'b', 1, e.target.value)}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <datalist id={`tt-roster-a-${match.id}`}>
+                  {rosterA.map(n => (
+                    <option key={n} value={n} />
+                  ))}
+                </datalist>
+                <datalist id={`tt-roster-b-${match.id}`}>
+                  {rosterB.map(n => (
+                    <option key={n} value={n} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+          ) : config.mode === 'sets' ? (
             <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-sand bg-cream/40 p-4">
               <Field label="Match Format">
                 <select
@@ -801,12 +1469,20 @@ export default function SportScorerConsole({
 
               <div className="text-center">
                 <span className="rounded-full bg-slate-800 px-2.5 py-1 text-[10px] font-bold uppercase text-amber-300">
-                  {isSingleMatchPoints
+                  {isTeamTie && activeSubMatch
+                    ? `${activeSubMatch.label} · G${activeSubMatch.current_game}`
+                    : isSingleMatchPoints
                     ? 'Single Match'
                     : config.mode === 'sets' && situation.currentSet
                     ? `${config.periodLabel} ${situation.currentSet.set_number}`
                     : liveState.phase_text}
                 </span>
+                {isTeamTie && activeSubMatch && (
+                  <p className="mt-1 text-[10px] text-slate-300">
+                    {activeSubMatch.players_a.join(' & ') || teamA?.name} vs{' '}
+                    {activeSubMatch.players_b.join(' & ') || teamB?.name}
+                  </p>
+                )}
               </div>
 
               <div className="text-right">
@@ -841,10 +1517,98 @@ export default function SportScorerConsole({
             </p>
           </div>
 
+          {/* TEAM TIE SUB-MATCH CHECKLIST STRIP */}
+          {isTeamTie && liveState.sub_matches && (
+            <div className="rounded-2xl border border-sand bg-white p-3 shadow-soft space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-bark">
+                  Team Battle Checklist ({liveState.sub_matches.filter(s => s.status === 'completed').length}/
+                  {liveState.sub_matches.length} completed)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSetupMode(true)}
+                  className="text-xs font-semibold text-terracotta-deep hover:underline"
+                >
+                  + Edit Checklist / Players
+                </button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {liveState.sub_matches.map(sub => {
+                  const isActive = sub.id === activeSubMatch?.id
+                  const gA = sub.games.filter(g => g.winner_side === 'a').length
+                  const gB = sub.games.filter(g => g.winner_side === 'b').length
+                  const curG = sub.games.find(g => g.set_number === sub.current_game)
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSelectSubMatch(sub.id)}
+                      className={`rounded-2xl border p-2.5 text-left text-xs transition ${
+                        isActive
+                          ? 'border-bark bg-bark text-ivory shadow-sm'
+                          : sub.status === 'completed'
+                          ? 'border-emerald-300 bg-emerald-50/70 text-bark'
+                          : 'border-sand bg-cream/40 text-bark hover:bg-sand/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold truncate">
+                          {sub.status === 'completed' ? '✅' : isActive ? '🔴' : '⏳'} {sub.order}. {sub.label}
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                            isActive ? 'bg-white/20 text-ivory' : 'bg-white text-bark-soft'
+                          }`}
+                        >
+                          {gA}-{gB}
+                        </span>
+                      </div>
+                      <p
+                        className={`mt-1 truncate text-[10px] ${
+                          isActive ? 'text-ivory/80' : 'text-bark-soft'
+                        }`}
+                      >
+                        {sub.players_a.length || sub.players_b.length
+                          ? `${sub.players_a.join(' & ') || 'TBD'} vs ${sub.players_b.join(' & ') || 'TBD'}`
+                          : sub.match_type === 'doubles'
+                          ? 'Doubles (2v2)'
+                          : 'Singles (1v1)'}
+                      </p>
+                      {curG && (sub.status === 'live' || gA > 0 || gB > 0) && (
+                        <p className={`mt-0.5 text-[10px] font-semibold ${isActive ? 'text-amber-300' : 'text-terracotta-deep'}`}>
+                          G{curG.set_number}: {curG.team_a_points}-{curG.team_b_points}
+                        </p>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           {/* SET / PERIOD SELECTOR BAR */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sand bg-cream/40 px-3 py-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              {config.mode === 'sets'
+              {isTeamTie && activeSubMatch
+                ? activeSubMatch.games.map(g => (
+                    <button
+                      key={g.set_number}
+                      type="button"
+                      onClick={() => void handleSelectSetOrPeriod(g.set_number)}
+                      className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                        activeSubMatch.current_game === g.set_number
+                          ? 'bg-bark text-ivory'
+                          : g.winner_side
+                          ? 'bg-emerald-100 text-emerald-900'
+                          : 'bg-white text-bark hover:bg-sand/50'
+                      }`}
+                    >
+                      G{g.set_number}: {g.team_a_points}-{g.team_b_points}
+                    </button>
+                  ))
+                : config.mode === 'sets'
                 ? (liveState.sets ?? []).map(s => (
                     <button
                       key={s.set_number}
@@ -879,14 +1643,15 @@ export default function SportScorerConsole({
                   ))}
             </div>
 
-            {config.mode === 'sets' && !isSingleMatchPoints && situation.currentSet?.status === 'live' && (
+            {((isTeamTie && activeSubMatch && situation.currentSet?.status === 'live') ||
+              (config.mode === 'sets' && !isSingleMatchPoints && !isTeamTie && situation.currentSet?.status === 'live')) && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleCompleteCurrentSetManually()}
                 className="btn-outline btn-sm text-[11px] py-1"
               >
-                End {config.periodLabel} {situation.currentSet.set_number} &rarr;
+                End {isTeamTie ? `Game ${situation.currentSet?.set_number}` : `${config.periodLabel} ${situation.currentSet?.set_number}`} &rarr;
               </button>
             )}
           </div>
@@ -968,24 +1733,37 @@ export default function SportScorerConsole({
                     </datalist>
                   </Field>
 
-                  {pane.roster.length > 0 && (
-                    <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
-                      {pane.roster.slice(0, 8).map(name => (
-                        <button
-                          key={name}
-                          type="button"
-                          onClick={() => pane.setPlayer(pane.player === name ? '' : name)}
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
-                            pane.player === name
-                              ? 'bg-bark text-ivory'
-                              : 'bg-cream text-bark-soft hover:bg-sand/70'
-                          }`}
-                        >
-                          {name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {(() => {
+                    const assigned = activeSubMatch
+                      ? pane.side === 'a'
+                        ? activeSubMatch.players_a
+                        : activeSubMatch.players_b
+                      : []
+                    const orderedChips = Array.from(new Set([...assigned, ...pane.roster]))
+                    return orderedChips.length > 0 ? (
+                      <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                        {orderedChips.slice(0, 8).map(name => {
+                          const isAssigned = assigned.includes(name)
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              onClick={() => pane.setPlayer(pane.player === name ? '' : name)}
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                                pane.player === name
+                                  ? 'bg-bark text-ivory'
+                                  : isAssigned
+                                  ? 'bg-saffron-soft text-bark ring-1 ring-saffron/60'
+                                  : 'bg-cream text-bark-soft hover:bg-sand/70'
+                              }`}
+                            >
+                              {isAssigned ? `★ ${name}` : name}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : null
+                  })()}
 
                   {config.actions.some(a => a.supportsAssist) && (
                     <input

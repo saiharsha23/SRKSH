@@ -7,6 +7,7 @@ import type {
   SetDetail,
   SportKind,
   SportMatch,
+  SubMatch,
   Team,
 } from '../types'
 
@@ -716,6 +717,128 @@ export function getSportConfig(kind: SportKind): SportConfig {
   }
 }
 
+export function createSubMatch(params: {
+  id?: string
+  order: number
+  label: string
+  matchType: 'singles' | 'doubles'
+  playersA?: string[]
+  playersB?: string[]
+  bestOfGames?: number
+  pointsPerGame?: number
+  servingSide?: 'a' | 'b'
+  isFirst?: boolean
+}): SubMatch {
+  const bestOfGames = params.bestOfGames ?? 3
+  const pointsPerGame = params.pointsPerGame ?? 11
+  const games: SetDetail[] = Array.from({ length: bestOfGames }, (_, idx) => ({
+    set_number: idx + 1,
+    team_a_points: 0,
+    team_b_points: 0,
+    winner_side: null,
+    target_points: pointsPerGame,
+    status: idx === 0 && params.isFirst ? 'live' : 'upcoming',
+  }))
+
+  return {
+    id: params.id ?? crypto.randomUUID(),
+    order: params.order,
+    label: params.label,
+    match_type: params.matchType,
+    players_a: params.playersA ?? [],
+    players_b: params.playersB ?? [],
+    best_of_games: bestOfGames,
+    points_per_game: pointsPerGame,
+    current_game: 1,
+    games,
+    serving_side: params.servingSide ?? 'a',
+    winner_side: null,
+    status: params.isFirst ? 'live' : 'upcoming',
+    events: [],
+  }
+}
+
+export function createDefaultTableTennisSubMatches(
+  bestOfGames = 3,
+  pointsPerGame = 11,
+  servingSide: 'a' | 'b' = 'a'
+): SubMatch[] {
+  return [
+    createSubMatch({
+      order: 1,
+      label: 'Singles 1',
+      matchType: 'singles',
+      bestOfGames,
+      pointsPerGame,
+      servingSide,
+      isFirst: true,
+    }),
+    createSubMatch({
+      order: 2,
+      label: 'Doubles',
+      matchType: 'doubles',
+      bestOfGames,
+      pointsPerGame,
+      servingSide,
+      isFirst: false,
+    }),
+    createSubMatch({
+      order: 3,
+      label: 'Singles 2',
+      matchType: 'singles',
+      bestOfGames,
+      pointsPerGame,
+      servingSide,
+      isFirst: false,
+    }),
+  ]
+}
+
+export function createTableTennisTieState(options?: {
+  subMatches?: SubMatch[]
+  bestOfGames?: number
+  pointsPerGame?: number
+  servingSide?: 'a' | 'b'
+}): LiveMatchState {
+  const bestOfGames = options?.bestOfGames ?? 3
+  const pointsPerGame = options?.pointsPerGame ?? 11
+  const servingSide = options?.servingSide ?? 'a'
+  const subs =
+    options?.subMatches && options.subMatches.length > 0
+      ? options.subMatches
+      : createDefaultTableTennisSubMatches(bestOfGames, pointsPerGame, servingSide)
+
+  return {
+    sport_kind: 'table_tennis',
+    is_team_tie: true,
+    sub_matches: subs,
+    active_sub_match_id: subs[0]?.id ?? null,
+    best_of: subs.length,
+    points_per_set: pointsPerGame,
+    deciding_set_points: pointsPerGame,
+    period_label: 'Match',
+    total_periods: subs.length,
+    current_period: 1,
+    serving_side: servingSide,
+    timeouts_a: 0,
+    timeouts_b: 0,
+    phase_text: subs[0]?.label ?? 'Singles 1',
+    events: [],
+  }
+}
+
+export function getTableTennisServeSide(
+  initialServe: 'a' | 'b',
+  ptsA: number,
+  ptsB: number,
+  targetPoints: number
+): 'a' | 'b' {
+  const total = ptsA + ptsB
+  const isDeuce = ptsA >= targetPoints - 1 && ptsB >= targetPoints - 1
+  const flips = isDeuce ? total : Math.floor(total / 2)
+  return flips % 2 === 0 ? initialServe : initialServe === 'a' ? 'b' : 'a'
+}
+
 export function createInitialLiveState(
   kind: SportKind,
   options?: {
@@ -993,6 +1116,104 @@ export function calculateMatchSituation(
 ): MatchSituation {
   const nameA = teamA?.name ?? 'Team A'
   const nameB = teamB?.name ?? 'Team B'
+
+  if (state.is_team_tie && state.sub_matches && state.sub_matches.length > 0) {
+    const subs = state.sub_matches
+    const rubbersWonA = subs.filter(s => s.winner_side === 'a').length
+    const rubbersWonB = subs.filter(s => s.winner_side === 'b').length
+    const activeSub =
+      subs.find(s => s.id === state.active_sub_match_id) ??
+      subs.find(s => s.status === 'live') ??
+      subs[subs.length - 1] ??
+      subs[0]
+
+    const activeGame =
+      activeSub?.games.find(g => g.set_number === activeSub.current_game) ??
+      activeSub?.games.find(g => g.status === 'live') ??
+      activeSub?.games[activeSub.games.length - 1] ??
+      null
+
+    const totalScoreA = subs.reduce(
+      (sum, s) => sum + s.games.reduce((gs, g) => gs + g.team_a_points, 0),
+      0
+    )
+    const totalScoreB = subs.reduce(
+      (sum, s) => sum + s.games.reduce((gs, g) => gs + g.team_b_points, 0),
+      0
+    )
+
+    let isSetPointA = false
+    let isSetPointB = false
+    let isMatchPointA = false
+    let isMatchPointB = false
+
+    if (activeSub && activeGame && activeGame.status === 'live' && !activeGame.winner_side) {
+      const t = activeGame.target_points || activeSub.points_per_game || 11
+      const gamesWonA = activeSub.games.filter(g => g.winner_side === 'a').length
+      const gamesWonB = activeSub.games.filter(g => g.winner_side === 'b').length
+      const gamesNeeded = Math.ceil((activeSub.best_of_games || 3) / 2)
+      if (activeGame.team_a_points + 1 >= t && activeGame.team_a_points + 1 - activeGame.team_b_points >= 2) {
+        isSetPointA = true
+        if (gamesWonA + 1 >= gamesNeeded) isMatchPointA = true
+      }
+      if (activeGame.team_b_points + 1 >= t && activeGame.team_b_points + 1 - activeGame.team_a_points >= 2) {
+        isSetPointB = true
+        if (gamesWonB + 1 >= gamesNeeded) isMatchPointB = true
+      }
+    }
+
+    let situationText = `${config.label} Team Battle (${subs.length} matches)`
+    if (match.status === 'completed') {
+      situationText =
+        match.score_data?.result_summary ||
+        (match.winner_team_id === teamA?.id
+          ? `${nameA} won ${rubbersWonA}-${rubbersWonB}`
+          : match.winner_team_id === teamB?.id
+          ? `${nameB} won ${rubbersWonB}-${rubbersWonA}`
+          : `Tie ${rubbersWonA}-${rubbersWonB}`)
+    } else if (isMatchPointA && activeSub) {
+      situationText = `🏆 ${activeSub.label.toUpperCase()} MATCH POINT — ${nameA}`
+    } else if (isMatchPointB && activeSub) {
+      situationText = `🏆 ${activeSub.label.toUpperCase()} MATCH POINT — ${nameB}`
+    } else if (isSetPointA && activeSub) {
+      situationText = `🔥 ${activeSub.label} Game Point — ${nameA}`
+    } else if (isSetPointB && activeSub) {
+      situationText = `🔥 ${activeSub.label} Game Point — ${nameB}`
+    } else if (activeSub && activeGame) {
+      situationText = `${activeSub.label} · Game ${activeGame.set_number}: ${activeGame.team_a_points}-${activeGame.team_b_points}`
+    }
+
+    let winProbA = 50
+    if (match.winner_team_id) {
+      winProbA = match.winner_team_id === teamA?.id ? 100 : 0
+    } else {
+      const rubberDiff = rubbersWonA - rubbersWonB
+      const gameDiff = activeSub
+        ? activeSub.games.filter(g => g.winner_side === 'a').length -
+          activeSub.games.filter(g => g.winner_side === 'b').length
+        : 0
+      const ptDiff = activeGame ? activeGame.team_a_points - activeGame.team_b_points : 0
+      winProbA = Math.max(
+        4,
+        Math.min(96, Math.round(50 + rubberDiff * (40 / Math.max(1, Math.ceil(subs.length / 2))) + gameDiff * 8 + ptDiff * 1.5))
+      )
+    }
+
+    return {
+      setsWonA: rubbersWonA,
+      setsWonB: rubbersWonB,
+      totalScoreA,
+      totalScoreB,
+      currentSet: activeGame,
+      isSetPointA,
+      isSetPointB,
+      isMatchPointA,
+      isMatchPointB,
+      situationText,
+      winProbA,
+      winProbB: 100 - winProbA,
+    }
+  }
 
   if (config.mode === 'sets') {
     const sets = state.sets ?? []
