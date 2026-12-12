@@ -1561,6 +1561,15 @@ export interface SportStandingRow {
   points: number
   subFor: number
   subAgainst: number
+  pointBreakdown?: number[]
+  matchHistory?: Array<{
+    matchNumber: number
+    roundName: string
+    opponentName: string
+    pointsEarned: number
+    oppPointsEarned: number
+    outcome: 'WIN' | 'LOSE' | 'DRAW'
+  }>
 }
 
 export function calculateSportTournamentStandings(
@@ -1587,16 +1596,107 @@ export function calculateSportTournamentStandings(
       points: 0,
       subFor: 0,
       subAgainst: 0,
+      pointBreakdown: [],
+      matchHistory: [],
     }
     map.set(teamId, row)
     return row
   }
 
   for (const m of matches) {
-    if (m.status !== 'completed' || !m.team_a_id || !m.team_b_id) continue
+    if (m.status === 'cancelled' || !m.team_a_id || !m.team_b_id) continue
+    const isCustomResult = Boolean(config.resultOnly) || m.score_data?.scoring_type === 'custom'
+    const subResults = m.score_data?.custom_sub_results ?? []
+    const decidedSubs = subResults.filter(r => r.winner_side != null)
+
+    if (isCustomResult) {
+      if (m.status !== 'completed' && decidedSubs.length === 0) continue
+    } else if (m.status !== 'completed') {
+      continue
+    }
+
     const rowA = getRow(m.team_a_id)
     const rowB = getRow(m.team_b_id)
     if (!rowA || !rowB) continue
+
+    if (isCustomResult) {
+      rowA.played += 1
+      rowB.played += 1
+
+      if (decidedSubs.length > 0) {
+        const wA = decidedSubs.filter(r => r.winner_side === 'a').length
+        const wB = decidedSubs.filter(r => r.winner_side === 'b').length
+        const draws = decidedSubs.filter(r => r.winner_side === 'draw').length
+        rowA.won += wA
+        rowA.lost += wB
+        rowA.tied += draws
+        rowA.points += wA
+        rowA.forVal += wA
+        rowA.againstVal += wB
+
+        rowB.won += wB
+        rowB.lost += wA
+        rowB.tied += draws
+        rowB.points += wB
+        rowB.forVal += wB
+        rowB.againstVal += wA
+
+        rowA.pointBreakdown!.push(wA)
+        rowB.pointBreakdown!.push(wB)
+        rowA.matchHistory!.push({
+          matchNumber: m.match_number,
+          roundName: m.round_name,
+          opponentName: rowB.team.name,
+          pointsEarned: wA,
+          oppPointsEarned: wB,
+          outcome: wA > wB ? 'WIN' : wB > wA ? 'LOSE' : 'DRAW',
+        })
+        rowB.matchHistory!.push({
+          matchNumber: m.match_number,
+          roundName: m.round_name,
+          opponentName: rowA.team.name,
+          pointsEarned: wB,
+          oppPointsEarned: wA,
+          outcome: wB > wA ? 'WIN' : wA > wB ? 'LOSE' : 'DRAW',
+        })
+      } else {
+        const wonA = m.winner_team_id === rowA.team.id
+        const wonB = m.winner_team_id === rowB.team.id
+        const ptsA = wonA ? 1 : 0
+        const ptsB = wonB ? 1 : 0
+        if (wonA) {
+          rowA.won += 1
+          rowA.points += 1
+          rowB.lost += 1
+        } else if (wonB) {
+          rowB.won += 1
+          rowB.points += 1
+          rowA.lost += 1
+        } else {
+          rowA.tied += 1
+          rowB.tied += 1
+        }
+        rowA.pointBreakdown!.push(ptsA)
+        rowB.pointBreakdown!.push(ptsB)
+        rowA.matchHistory!.push({
+          matchNumber: m.match_number,
+          roundName: m.round_name,
+          opponentName: rowB.team.name,
+          pointsEarned: ptsA,
+          oppPointsEarned: ptsB,
+          outcome: wonA ? 'WIN' : wonB ? 'LOSE' : 'DRAW',
+        })
+        rowB.matchHistory!.push({
+          matchNumber: m.match_number,
+          roundName: m.round_name,
+          opponentName: rowA.team.name,
+          pointsEarned: ptsB,
+          oppPointsEarned: ptsA,
+          outcome: wonB ? 'WIN' : wonA ? 'LOSE' : 'DRAW',
+        })
+      }
+      continue
+    }
 
     const state = normalizeLiveState(m, config.kind)
     const sit = calculateMatchSituation(state, m, config, rowA.team, rowB.team)
@@ -1643,6 +1743,7 @@ export function calculateSportTournamentStandings(
   return rows.sort(
     (a, b) =>
       b.points - a.points ||
+      b.won - a.won ||
       b.diff - a.diff ||
       b.subFor - b.subAgainst - (a.subFor - a.subAgainst) ||
       b.forVal - a.forVal

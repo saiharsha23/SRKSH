@@ -83,7 +83,7 @@ export default function SportTournamentStats({
     <Modal
       open={open}
       onClose={onClose}
-      title={`${config.emoji} ${sport.name} · Standings & Stats`}
+      title={`${config.emoji} ${sport.name} · ${isResultOnly ? 'Leaderboard & Results' : 'Standings & Stats'}`}
       wide
     >
       <div className="space-y-5">
@@ -124,7 +124,7 @@ export default function SportTournamentStats({
                 activeTab === 'table' ? 'bg-bark text-ivory' : 'bg-sand/40 text-bark hover:bg-sand/70'
               }`}
             >
-              🏆 Points Table
+              🏆 {isResultOnly ? 'Leaderboard' : 'Points Table'}
             </button>
             {!isResultOnly && (
               <button
@@ -160,7 +160,9 @@ export default function SportTournamentStats({
                   <th className="px-3 py-2.5 text-center">W</th>
                   <th className="px-3 py-2.5 text-center">L</th>
                   <th className="px-3 py-2.5 text-center">D</th>
-                  {!isResultOnly && (
+                  {isResultOnly ? (
+                    <th className="px-3 py-2.5">Match-by-Match Points</th>
+                  ) : (
                     <>
                       <th className="px-3 py-2.5 text-center">
                         {config.mode === 'sets' ? 'Sets F-A' : 'For-Agst'}
@@ -174,7 +176,7 @@ export default function SportTournamentStats({
               <tbody className="divide-y divide-sand/50">
                 {!standings.length ? (
                   <tr>
-                    <td colSpan={isResultOnly ? 7 : 9} className="px-4 py-8 text-center text-bark-soft italic">
+                    <td colSpan={isResultOnly ? 8 : 9} className="px-4 py-8 text-center text-bark-soft italic">
                       No completed matches recorded for {sport.name} yet.
                     </td>
                   </tr>
@@ -191,7 +193,35 @@ export default function SportTournamentStats({
                       <td className="px-3 py-3 text-center font-bold text-emerald-700">{row.won}</td>
                       <td className="px-3 py-3 text-center text-red-700">{row.lost}</td>
                       <td className="px-3 py-3 text-center">{row.tied}</td>
-                      {!isResultOnly && (
+                      {isResultOnly ? (
+                        <td className="px-3 py-3 text-bark-soft">
+                          {row.matchHistory?.length ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {row.matchHistory.map(h => (
+                                <span
+                                  key={`${h.matchNumber}-${h.opponentName}`}
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    h.pointsEarned > h.oppPointsEarned
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : h.pointsEarned === h.oppPointsEarned && h.pointsEarned > 0
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : 'bg-sand/50 text-bark-soft'
+                                  }`}
+                                >
+                                  vs {h.opponentName}: +{h.pointsEarned}
+                                </span>
+                              ))}
+                              {(row.pointBreakdown?.length ?? 0) > 1 && (
+                                <span className="text-[11px] font-bold text-bark">
+                                  ({row.pointBreakdown!.join(' + ')} = {row.points})
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      ) : (
                         <>
                           <td className="px-3 py-3 text-center text-bark-soft">
                             {row.forVal}-{row.againstVal}

@@ -18,7 +18,11 @@ import CricketTournamentStats from './CricketTournamentStats'
 import SportScorerConsole from './SportScorerConsole'
 import SportLiveScorecard from './SportLiveScorecard'
 import SportTournamentStats from './SportTournamentStats'
-import { detectSportKind, getSportConfig } from '../lib/sportScorecard'
+import {
+  calculateSportTournamentStandings,
+  detectSportKind,
+  getSportConfig,
+} from '../lib/sportScorecard'
 
 interface MatchScheduleManagerProps {
   sport: Sport
@@ -71,6 +75,13 @@ export default function MatchScheduleManager({
   const sportParticipants = useMemo(
     () => bundle.participants.filter(p => p.sport_id === sport.id),
     [bundle.participants, sport.id]
+  )
+  const resultOnlyStandings = useMemo(
+    () =>
+      sportConfig.resultOnly
+        ? calculateSportTournamentStandings(sportMatches, teams, sportConfig)
+        : [],
+    [sportConfig, sportMatches, teams]
   )
 
   // Quick add match modal state
@@ -273,23 +284,31 @@ export default function MatchScheduleManager({
         !m.round_name.toLowerCase().includes('3rd')
       )
 
-      if (!finalMatch || !finalMatch.winner_team_id) {
+      let winnerId = ''
+      let runnerUpId = ''
+      let thirdPlaceId: string | null = null
+      let notesText = ''
+
+      if (finalMatch && finalMatch.winner_team_id) {
+        winnerId = finalMatch.winner_team_id
+        runnerUpId =
+          (finalMatch.team_a_id === winnerId ? finalMatch.team_b_id : finalMatch.team_a_id) || ''
+        if (!runnerUpId) {
+          throw new Error('Both teams in the Final match must be specified to determine runner-up.')
+        }
+        const thirdMatch = sportMatches.find(m =>
+          m.round_name.toLowerCase().includes('3rd') || m.round_name.toLowerCase().includes('third')
+        )
+        thirdPlaceId = thirdMatch?.winner_team_id ?? null
+        notesText = `Synced from tournament final: ${finalMatch.score_data?.result_summary ?? ''}`
+      } else if (sportConfig.resultOnly && resultOnlyStandings.length >= 2) {
+        winnerId = resultOnlyStandings[0].team.id
+        runnerUpId = resultOnlyStandings[1].team.id
+        thirdPlaceId = resultOnlyStandings[2]?.team.id ?? null
+        notesText = `Synced from ${sport.name} leaderboard (${resultOnlyStandings[0].team.name}: ${resultOnlyStandings[0].points} pts)`
+      } else {
         throw new Error('Please complete the Final match and select a winner before syncing results.')
       }
-
-      const winnerId = finalMatch.winner_team_id
-      const runnerUpId =
-        finalMatch.team_a_id === winnerId ? finalMatch.team_b_id : finalMatch.team_a_id
-
-      if (!runnerUpId) {
-        throw new Error('Both teams in the Final match must be specified to determine runner-up.')
-      }
-
-      // Check 3rd place match
-      const thirdMatch = sportMatches.find(m =>
-        m.round_name.toLowerCase().includes('3rd') || m.round_name.toLowerCase().includes('third')
-      )
-      const thirdPlaceId = thirdMatch?.winner_team_id
 
       const placementsPayload = [
         { team_id: winnerId, placement: 1, points: 10 },
@@ -302,7 +321,7 @@ export default function MatchScheduleManager({
       const { error } = await supabase.rpc('save_sport_result', {
         p_sport_id: sport.id,
         p_status: 'completed',
-        p_notes: `Synced from tournament final: ${finalMatch.score_data?.result_summary ?? ''}`,
+        p_notes: notesText,
         p_placements: placementsPayload,
       })
 
@@ -330,14 +349,15 @@ export default function MatchScheduleManager({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {sportMatches.some(m => m.status === 'completed' && m.round_name.toLowerCase().includes('final')) && (
+          {(sportMatches.some(m => m.status === 'completed' && m.round_name.toLowerCase().includes('final')) ||
+            (sportConfig.resultOnly && resultOnlyStandings.some(r => r.points > 0))) && (
             <button
               type="button"
               className="btn-outline btn-sm border-gold bg-gold/10 text-bark font-semibold hover:bg-gold/20"
               onClick={() => setSyncPlacementsConfirm(true)}
             >
               <Trophy className="h-3.5 w-3.5 text-gold" />
-              Sync Final to Leaderboard
+              {sportConfig.resultOnly ? 'Sync Leaderboard to HPL' : 'Sync Final to Leaderboard'}
             </button>
           )}
 
@@ -387,6 +407,73 @@ export default function MatchScheduleManager({
       {participatingTeams.length < 2 && (
         <div className="rounded-xl border border-saffron/40 bg-saffron-soft/30 p-3 text-xs text-bark">
           ⚠️ <strong>Participating Teams Needed:</strong> Please add at least 2 teams under "Participating Teams" before generating matches.
+        </div>
+      )}
+
+      {sportConfig.resultOnly && resultOnlyStandings.length > 0 && (
+        <div className="rounded-2xl border border-sand bg-white p-4 shadow-soft space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-serif text-base font-bold text-bark flex items-center gap-2">
+              {sportConfig.emoji} {sport.name} Live Leaderboard
+            </h4>
+            <span className="text-[11px] font-semibold text-bark-soft">
+              +1 pt per inner match win · adds up across fixtures
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-sand bg-cream/50 text-[11px] uppercase text-bark-soft">
+                <tr>
+                  <th className="px-2.5 py-2 text-center">#</th>
+                  <th className="px-3 py-2">Team</th>
+                  <th className="px-2.5 py-2 text-center">P</th>
+                  <th className="px-2.5 py-2 text-center">W</th>
+                  <th className="px-2.5 py-2 text-center">L</th>
+                  <th className="px-3 py-2">Points Added</th>
+                  <th className="px-3 py-2 text-right font-bold">Total Pts</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-sand/40">
+                {resultOnlyStandings.map((row, idx) => (
+                  <tr key={row.team.id}>
+                    <td className="px-2.5 py-2 text-center font-bold text-bark-soft">{idx + 1}</td>
+                    <td className="px-3 py-2 font-bold text-bark flex items-center gap-2">
+                      <ColourDot colour={row.team.colour} />
+                      <span>{row.team.name}</span>
+                      {idx === 0 && row.points > 0 && <Trophy className="h-3.5 w-3.5 text-gold" />}
+                    </td>
+                    <td className="px-2.5 py-2 text-center">{row.played}</td>
+                    <td className="px-2.5 py-2 text-center font-bold text-emerald-700">{row.won}</td>
+                    <td className="px-2.5 py-2 text-center text-rose-700">{row.lost}</td>
+                    <td className="px-3 py-2 text-bark-soft">
+                      {row.matchHistory?.length ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {row.matchHistory.map(h => (
+                            <span
+                              key={`${h.matchNumber}-${h.opponentName}`}
+                              className="rounded-full bg-cream px-2 py-0.5 text-[10px] font-semibold text-bark"
+                            >
+                              vs {h.opponentName}: +{h.pointsEarned}
+                            </span>
+                          ))}
+                          {(row.pointBreakdown?.length ?? 0) > 1 && (
+                            <span className="text-[11px] font-bold text-bark">
+                              ({row.pointBreakdown!.join(' + ')} = {row.points})
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right font-serif text-sm font-black text-terracotta-deep">
+                      {row.points}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -474,11 +561,12 @@ export default function MatchScheduleManager({
                           </div>
                           <span
                             className={`text-sm font-semibold ${
-                              scoreDisplay.aScore === 'WIN'
+                              scoreDisplay.aScore.startsWith('WIN')
                                 ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800'
-                                : scoreDisplay.aScore === 'LOSE'
+                                : scoreDisplay.aScore.startsWith('LOSE')
                                 ? 'rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700'
-                                : scoreDisplay.aScore === 'DRAW'
+                                : scoreDisplay.aScore.startsWith('DRAW') ||
+                                  scoreDisplay.aScore.startsWith('SPLIT')
                                 ? 'rounded-full bg-sand/70 px-2.5 py-0.5 text-xs font-semibold text-bark'
                                 : 'text-terracotta-deep'
                             }`}
@@ -506,11 +594,12 @@ export default function MatchScheduleManager({
                           </div>
                           <span
                             className={`text-sm font-semibold ${
-                              scoreDisplay.bScore === 'WIN'
+                              scoreDisplay.bScore.startsWith('WIN')
                                 ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800'
-                                : scoreDisplay.bScore === 'LOSE'
+                                : scoreDisplay.bScore.startsWith('LOSE')
                                 ? 'rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700'
-                                : scoreDisplay.bScore === 'DRAW'
+                                : scoreDisplay.bScore.startsWith('DRAW') ||
+                                  scoreDisplay.bScore.startsWith('SPLIT')
                                 ? 'rounded-full bg-sand/70 px-2.5 py-0.5 text-xs font-semibold text-bark'
                                 : 'text-terracotta-deep'
                             }`}

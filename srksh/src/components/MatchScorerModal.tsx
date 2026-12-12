@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import type { Team, SportMatch, ScoringType, MatchStatus, MatchScoreData, SetDetail } from '../types'
+import type { Team, SportMatch, ScoringType, MatchStatus, MatchScoreData, SetDetail, CustomSubMatchResult } from '../types'
 import { Modal, ColourDot, useToast } from './ui'
 import { Field } from '../pages/admin/common'
 import { detectScoringType } from '../lib/tournament'
@@ -78,6 +78,16 @@ export default function MatchScorerModal({
   // Points state (Kabaddi, Basketball)
   const [aPoints, setAPoints] = useState(match.score_data?.team_a_points ?? '')
   const [bPoints, setBPoints] = useState(match.score_data?.team_b_points ?? '')
+
+  // Result-only sub-matches (e.g. Carrom: 2 matches inside a team tie)
+  const [customSubResults, setCustomSubResults] = useState<CustomSubMatchResult[]>(() =>
+    match.score_data?.custom_sub_results?.length
+      ? match.score_data.custom_sub_results
+      : [
+          { match_number: 1, label: 'Match 1', winner_side: null },
+          { match_number: 2, label: 'Match 2', winner_side: null },
+        ]
+  )
 
   // Common metadata
   const [summary, setSummary] = useState(match.score_data?.result_summary ?? '')
@@ -160,9 +170,25 @@ export default function MatchScorerModal({
           }
         }
       } else if (scoringType === 'custom') {
-        if (winnerTeamId && teamA && winnerTeamId === teamA.id) {
+        const decided = customSubResults.filter(r => r.winner_side != null)
+        if (decided.length > 0) {
+          const wA = decided.filter(r => r.winner_side === 'a').length
+          const wB = decided.filter(r => r.winner_side === 'b').length
+          nextWinner = wA > wB ? teamA.id : wB > wA ? teamB.id : ''
+          nextSummary = decided
+            .map(r => {
+              const wName =
+                r.winner_side === 'a'
+                  ? teamA.name
+                  : r.winner_side === 'b'
+                  ? teamB.name
+                  : null
+              return wName ? `${r.label}: ${wName} Won` : `${r.label}: Draw`
+            })
+            .join(' · ')
+        } else if (winnerTeamId && winnerTeamId === teamA.id) {
           nextSummary = `${teamA.name} won`
-        } else if (winnerTeamId && teamB && winnerTeamId === teamB.id) {
+        } else if (winnerTeamId && winnerTeamId === teamB.id) {
           nextSummary = `${teamB.name} won`
         } else if (status === 'completed') {
           nextSummary = 'Match drawn'
@@ -209,6 +235,7 @@ export default function MatchScorerModal({
       setScores,
       aPoints,
       bPoints,
+      customSubResults,
       manualWinnerOverride,
       manualSummaryOverride,
     ]
@@ -352,6 +379,7 @@ export default function MatchScorerModal({
         delete scoreData.team_a_points
         delete scoreData.team_b_points
         delete scoreData.live_state
+        scoreData.custom_sub_results = customSubResults
       } else {
         scoreData.team_a_points = aPoints
         scoreData.team_b_points = bPoints
@@ -765,88 +793,159 @@ export default function MatchScorerModal({
             </div>
           )}
 
-          {/* RESULT-ONLY (WIN / LOSE) SCORING (E.G. CARROM) */}
+          {/* RESULT-ONLY (WIN / LOSE) SCORING (E.G. CARROM WITH 2 INNER MATCHES) */}
           {scoringType === 'custom' && (
             <div className="space-y-3">
-              <p className="text-xs text-bark-soft">
-                This sport tracks only <strong>Win / Lose</strong> results (no numeric points).
-              </p>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-bark-soft">
+                  Pick who <strong>Won</strong> each inner match (+1 pt per match win on the leaderboard).
+                </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!teamA) return
-                    setManualWinnerOverride(false)
-                    setManualSummaryOverride(false)
-                    setWinnerTeamId(teamA.id)
-                    setStatus('completed')
-                    setSummary(`${teamA.name} won`)
-                  }}
-                  className={`rounded-2xl border p-3 text-left transition ${
-                    winnerTeamId && winnerTeamId === teamA?.id
-                      ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/30 text-emerald-950'
-                      : 'border-sand bg-white text-bark hover:bg-cream'
-                  }`}
+                  onClick={() =>
+                    setCustomSubResults(prev => [
+                      ...prev,
+                      {
+                        match_number: prev.length + 1,
+                        label: `Match ${prev.length + 1}`,
+                        winner_side: null,
+                      },
+                    ])
+                  }
+                  className="text-xs font-semibold text-terracotta-deep hover:underline"
                 >
-                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                    🏆 Winner
-                  </div>
-                  <div className="mt-1 font-serif text-sm font-bold truncate">
-                    {teamA?.name ?? 'Team A'} Won
-                  </div>
-                  <div className="text-[11px] text-bark-soft truncate">
-                    {teamB?.name ?? 'Team B'} Lost
-                  </div>
+                  + Add Match {customSubResults.length + 1}
                 </button>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!teamB) return
-                    setManualWinnerOverride(false)
-                    setManualSummaryOverride(false)
-                    setWinnerTeamId(teamB.id)
-                    setStatus('completed')
-                    setSummary(`${teamB.name} won`)
-                  }}
-                  className={`rounded-2xl border p-3 text-left transition ${
-                    winnerTeamId && winnerTeamId === teamB?.id
-                      ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/30 text-emerald-950'
-                      : 'border-sand bg-white text-bark hover:bg-cream'
-                  }`}
-                >
-                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                    🏆 Winner
-                  </div>
-                  <div className="mt-1 font-serif text-sm font-bold truncate">
-                    {teamB?.name ?? 'Team B'} Won
-                  </div>
-                  <div className="text-[11px] text-bark-soft truncate">
-                    {teamA?.name ?? 'Team A'} Lost
-                  </div>
-                </button>
+              <div className="space-y-2.5">
+                {customSubResults.map((sub, idx) => (
+                  <div
+                    key={sub.match_number}
+                    className="rounded-2xl border border-sand bg-white p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-bark">
+                        {sub.label}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-semibold text-bark-soft">
+                          {sub.winner_side === 'a'
+                            ? `${teamA?.name ?? 'Team A'} Won (+1 pt)`
+                            : sub.winner_side === 'b'
+                            ? `${teamB?.name ?? 'Team B'} Won (+1 pt)`
+                            : sub.winner_side === 'draw'
+                            ? 'Draw (0 pts)'
+                            : 'Pending'}
+                        </span>
+                        {customSubResults.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomSubResults(prev =>
+                                prev
+                                  .filter((_, i) => i !== idx)
+                                  .map((item, i) => ({
+                                    ...item,
+                                    match_number: i + 1,
+                                    label: `Match ${i + 1}`,
+                                  }))
+                              )
+                            }
+                            className="text-[11px] text-red-600 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManualWinnerOverride(false)
-                    setManualSummaryOverride(false)
-                    setWinnerTeamId('')
-                    setStatus('completed')
-                    setSummary('Match drawn')
-                  }}
-                  className={`rounded-2xl border p-3 text-left transition ${
-                    status === 'completed' && !winnerTeamId
-                      ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-500/30 text-bark'
-                      : 'border-sand bg-white text-bark hover:bg-cream'
-                  }`}
-                >
-                  <div className="text-xs font-bold uppercase tracking-wider text-bark-soft">
-                    🤝 Draw
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = customSubResults.map((item, i) =>
+                            i === idx
+                              ? { ...item, winner_side: item.winner_side === 'a' ? null : ('a' as const) }
+                              : item
+                          )
+                          setManualWinnerOverride(false)
+                          setManualSummaryOverride(false)
+                          setCustomSubResults(next)
+                          if (next.every(r => r.winner_side !== null)) setStatus('completed')
+                          else if (next.some(r => r.winner_side !== null)) setStatus('live')
+                        }}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition text-left ${
+                          sub.winner_side === 'a'
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-500/30'
+                            : 'border-sand bg-cream/40 text-bark hover:bg-cream'
+                        }`}
+                      >
+                        🏆 {teamA?.name ?? 'Team A'} Won
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = customSubResults.map((item, i) =>
+                            i === idx
+                              ? { ...item, winner_side: item.winner_side === 'b' ? null : ('b' as const) }
+                              : item
+                          )
+                          setManualWinnerOverride(false)
+                          setManualSummaryOverride(false)
+                          setCustomSubResults(next)
+                          if (next.every(r => r.winner_side !== null)) setStatus('completed')
+                          else if (next.some(r => r.winner_side !== null)) setStatus('live')
+                        }}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition text-left ${
+                          sub.winner_side === 'b'
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-500/30'
+                            : 'border-sand bg-cream/40 text-bark hover:bg-cream'
+                        }`}
+                      >
+                        🏆 {teamB?.name ?? 'Team B'} Won
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = customSubResults.map((item, i) =>
+                            i === idx
+                              ? {
+                                  ...item,
+                                  winner_side: item.winner_side === 'draw' ? null : ('draw' as const),
+                                }
+                              : item
+                          )
+                          setManualWinnerOverride(false)
+                          setManualSummaryOverride(false)
+                          setCustomSubResults(next)
+                          if (next.every(r => r.winner_side !== null)) setStatus('completed')
+                          else if (next.some(r => r.winner_side !== null)) setStatus('live')
+                        }}
+                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition text-left ${
+                          sub.winner_side === 'draw'
+                            ? 'border-amber-500 bg-amber-50 text-bark ring-2 ring-amber-500/30'
+                            : 'border-sand bg-cream/40 text-bark-soft hover:bg-cream'
+                        }`}
+                      >
+                        🤝 Draw
+                      </button>
+                    </div>
                   </div>
-                  <div className="mt-1 font-serif text-sm font-bold">Match Drawn</div>
-                  <div className="text-[11px] text-bark-soft">No winner</div>
-                </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-bark px-3.5 py-2 text-xs text-ivory">
+                <span className="font-semibold">Points in this fixture:</span>
+                <span className="font-bold text-saffron">
+                  {teamA?.name ?? 'Team A'}: {customSubResults.filter(r => r.winner_side === 'a').length} pt
+                  {customSubResults.filter(r => r.winner_side === 'a').length === 1 ? '' : 's'}
+                  {' · '}
+                  {teamB?.name ?? 'Team B'}: {customSubResults.filter(r => r.winner_side === 'b').length} pt
+                  {customSubResults.filter(r => r.winner_side === 'b').length === 1 ? '' : 's'}
+                </span>
               </div>
             </div>
           )}

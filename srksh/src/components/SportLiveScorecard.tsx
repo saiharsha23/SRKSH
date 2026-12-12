@@ -245,6 +245,10 @@ export default function SportLiveScorecard({
   const isResultOnly =
     Boolean(config.resultOnly) || liveMatch.score_data?.scoring_type === 'custom'
   const effectiveTab = isResultOnly ? 'info' : activeTab
+  const customSubResults = liveMatch.score_data?.custom_sub_results ?? []
+  const customWinsA = customSubResults.filter(r => r.winner_side === 'a').length
+  const customWinsB = customSubResults.filter(r => r.winner_side === 'b').length
+  const hasCustomSubs = customSubResults.some(r => r.winner_side != null)
   const sets = liveState.sets ?? []
   const periods = liveState.period_scores ?? []
   const isTeamTie =
@@ -375,16 +379,22 @@ export default function SportLiveScorecard({
                     <div className="flex items-baseline gap-2 mt-1">
                       <span
                         className={`rounded-xl px-3 py-1 font-sans text-2xl sm:text-3xl font-black tracking-tight ${
-                          liveMatch.winner_team_id === teamA?.id
+                          (hasCustomSubs ? customWinsA > customWinsB : liveMatch.winner_team_id === teamA?.id)
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                            : liveMatch.winner_team_id === teamB?.id
+                            : (hasCustomSubs ? customWinsB > customWinsA : liveMatch.winner_team_id === teamB?.id)
                             ? 'bg-rose-500/15 text-rose-300 border border-rose-400/30'
-                            : liveMatch.status === 'completed'
+                            : liveMatch.status === 'completed' || hasCustomSubs
                             ? 'bg-slate-800 text-amber-200 border border-slate-700'
                             : 'bg-slate-800 text-slate-300 border border-slate-700'
                         }`}
                       >
-                        {liveMatch.winner_team_id === teamA?.id
+                        {hasCustomSubs
+                          ? customWinsA > customWinsB
+                            ? `WIN (${customWinsA}-${customWinsB})`
+                            : customWinsB > customWinsA
+                            ? `LOSE (${customWinsA}-${customWinsB})`
+                            : `SPLIT (${customWinsA}-${customWinsB})`
+                          : liveMatch.winner_team_id === teamA?.id
                           ? 'WIN'
                           : liveMatch.winner_team_id === teamB?.id
                           ? 'LOSE'
@@ -552,16 +562,22 @@ export default function SportLiveScorecard({
                     <div className="flex items-baseline gap-2 mt-1 md:justify-end">
                       <span
                         className={`rounded-xl px-3 py-1 font-sans text-2xl sm:text-3xl font-black tracking-tight ${
-                          liveMatch.winner_team_id === teamB?.id
+                          (hasCustomSubs ? customWinsB > customWinsA : liveMatch.winner_team_id === teamB?.id)
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                            : liveMatch.winner_team_id === teamA?.id
+                            : (hasCustomSubs ? customWinsA > customWinsB : liveMatch.winner_team_id === teamA?.id)
                             ? 'bg-rose-500/15 text-rose-300 border border-rose-400/30'
-                            : liveMatch.status === 'completed'
+                            : liveMatch.status === 'completed' || hasCustomSubs
                             ? 'bg-slate-800 text-amber-200 border border-slate-700'
                             : 'bg-slate-800 text-slate-300 border border-slate-700'
                         }`}
                       >
-                        {liveMatch.winner_team_id === teamB?.id
+                        {hasCustomSubs
+                          ? customWinsB > customWinsA
+                            ? `WIN (${customWinsB}-${customWinsA})`
+                            : customWinsA > customWinsB
+                            ? `LOSE (${customWinsB}-${customWinsA})`
+                            : `SPLIT (${customWinsB}-${customWinsA})`
+                          : liveMatch.winner_team_id === teamB?.id
                           ? 'WIN'
                           : liveMatch.winner_team_id === teamA?.id
                           ? 'LOSE'
@@ -1690,6 +1706,45 @@ export default function SportLiveScorecard({
                   </p>
                 </div>
               </div>
+
+              {isResultOnly && customSubResults.length > 0 && (
+                <div className="rounded-2xl border border-sand/60 p-3.5 bg-cream/20 space-y-2">
+                  <span className="text-bark-soft block text-[11px] uppercase font-semibold">
+                    Inner Matches (Win / Lose Breakdown)
+                  </span>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {customSubResults.map(sub => {
+                      const winLabel =
+                        sub.winner_side === 'a'
+                          ? `${teamA?.name ?? 'Team A'} Won (+1 pt)`
+                          : sub.winner_side === 'b'
+                          ? `${teamB?.name ?? 'Team B'} Won (+1 pt)`
+                          : sub.winner_side === 'draw'
+                          ? 'Draw'
+                          : 'Pending'
+                      return (
+                        <div
+                          key={sub.match_number}
+                          className="flex items-center justify-between rounded-xl border border-sand/60 bg-white px-3 py-2"
+                        >
+                          <span className="font-bold text-bark">{sub.label}</span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                              sub.winner_side === 'a' || sub.winner_side === 'b'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : sub.winner_side === 'draw'
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-cream text-bark-soft'
+                            }`}
+                          >
+                            {winLabel}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
               {isResultOnly && (
                 <div className="grid gap-3 sm:grid-cols-2">

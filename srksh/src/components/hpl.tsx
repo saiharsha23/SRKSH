@@ -10,7 +10,12 @@ import CricketLiveScorecard from './CricketLiveScorecard'
 import CricketTournamentStats from './CricketTournamentStats'
 import SportLiveScorecard from './SportLiveScorecard'
 import SportTournamentStats from './SportTournamentStats'
-import { detectSportKind, getSportConfig, subscribeLiveMatchUpdates } from '../lib/sportScorecard'
+import {
+  calculateSportTournamentStandings,
+  detectSportKind,
+  getSportConfig,
+  subscribeLiveMatchUpdates,
+} from '../lib/sportScorecard'
 
 export function TeamCard({ team, row }: { team: Team; row?: LeaderRow }) {
   const [open, setOpen] = useState(false)
@@ -167,6 +172,9 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
 
   const sportKind = detectSportKind(sport.name, sport.category)
   const sportConfig = getSportConfig(sportKind)
+  const resultOnlyStandings = sportConfig.resultOnly
+    ? calculateSportTournamentStandings(sportMatches, teams, sportConfig)
+    : []
 
   return (
     <article className={`overflow-hidden rounded-3xl p-6 shadow-soft ring-1 transition ${done ? 'bg-gradient-to-br from-saffron-soft/50 to-white ring-saffron/50' : 'bg-white/70 ring-sand'}`}>
@@ -280,6 +288,54 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
       {/* MATCHES VIEW */}
       {sportMatches.length > 0 && tab === 'matches' ? (
         <div className="mt-4 space-y-3">
+          {sportConfig.resultOnly && resultOnlyStandings.length > 0 && (
+            <div className="rounded-2xl border border-sand bg-white p-3.5 shadow-xs space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-serif font-bold text-bark">
+                  {sportConfig.emoji} {sport.name} Leaderboard
+                </span>
+                <span className="text-[11px] text-bark-soft">+1 pt per match win</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-sand text-[10px] uppercase text-bark-soft">
+                    <tr>
+                      <th className="px-2 py-1.5 text-center">#</th>
+                      <th className="px-2 py-1.5">Team</th>
+                      <th className="px-2 py-1.5 text-center">W</th>
+                      <th className="px-2 py-1.5 text-center">L</th>
+                      <th className="px-2 py-1.5">Score Trail</th>
+                      <th className="px-2 py-1.5 text-right font-bold">Pts</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-sand/40">
+                    {resultOnlyStandings.map((row, idx) => (
+                      <tr key={row.team.id}>
+                        <td className="px-2 py-1.5 text-center font-bold text-bark-soft">{idx + 1}</td>
+                        <td className="px-2 py-1.5 font-semibold text-bark flex items-center gap-1.5">
+                          <ColourDot colour={row.team.colour} />
+                          <span>{row.team.name}</span>
+                        </td>
+                        <td className="px-2 py-1.5 text-center font-bold text-emerald-700">{row.won}</td>
+                        <td className="px-2 py-1.5 text-center text-rose-700">{row.lost}</td>
+                        <td className="px-2 py-1.5 text-[11px] text-bark-soft">
+                          {row.pointBreakdown?.length
+                            ? row.pointBreakdown.length > 1
+                              ? `${row.pointBreakdown.join(' + ')} = ${row.points}`
+                              : `${row.points} pt${row.points === 1 ? '' : 's'}`
+                            : '—'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-serif font-black text-terracotta-deep">
+                          {row.points}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {sportMatches.map(m => {
             const teamA = teamName(m.team_a_id ?? '')
             const teamB = teamName(m.team_b_id ?? '')
@@ -341,11 +397,11 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                     </div>
                     <span
                       className={`font-serif font-bold ${
-                        sc.aScore === 'WIN'
+                        sc.aScore.startsWith('WIN')
                           ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 font-sans text-xs text-emerald-800'
-                          : sc.aScore === 'LOSE'
+                          : sc.aScore.startsWith('LOSE')
                           ? 'rounded-full bg-rose-50 px-2.5 py-0.5 font-sans text-xs font-semibold text-rose-700'
-                          : sc.aScore === 'DRAW'
+                          : sc.aScore.startsWith('DRAW') || sc.aScore.startsWith('SPLIT')
                           ? 'rounded-full bg-sand/70 px-2.5 py-0.5 font-sans text-xs font-semibold text-bark'
                           : 'text-terracotta-deep'
                       }`}
@@ -370,11 +426,11 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                     </div>
                     <span
                       className={`font-serif font-bold ${
-                        sc.bScore === 'WIN'
+                        sc.bScore.startsWith('WIN')
                           ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 font-sans text-xs text-emerald-800'
-                          : sc.bScore === 'LOSE'
+                          : sc.bScore.startsWith('LOSE')
                           ? 'rounded-full bg-rose-50 px-2.5 py-0.5 font-sans text-xs font-semibold text-rose-700'
-                          : sc.bScore === 'DRAW'
+                          : sc.bScore.startsWith('DRAW') || sc.bScore.startsWith('SPLIT')
                           ? 'rounded-full bg-sand/70 px-2.5 py-0.5 font-sans text-xs font-semibold text-bark'
                           : 'text-terracotta-deep'
                       }`}

@@ -677,8 +677,34 @@ export function formatMatchScoreDisplay(
       }
     }
   } else if (type === 'custom') {
-    // Result-only (Win / Lose) sports such as Carrom
-    if (winner && teamA && winner.id === teamA.id) {
+    // Result-only (Win / Lose) sports such as Carrom (supports 2 inner matches)
+    const subResults = d.custom_sub_results ?? []
+    const decidedSubs = subResults.filter(r => r.winner_side != null)
+    if (decidedSubs.length > 0) {
+      const wA = decidedSubs.filter(r => r.winner_side === 'a').length
+      const wB = decidedSubs.filter(r => r.winner_side === 'b').length
+      if (wA > wB) {
+        aScore = `WIN (${wA}-${wB})`
+        bScore = `LOSE (${wB}-${wA})`
+      } else if (wB > wA) {
+        aScore = `LOSE (${wA}-${wB})`
+        bScore = `WIN (${wB}-${wA})`
+      } else {
+        aScore = `SPLIT (${wA}-${wB})`
+        bScore = `SPLIT (${wB}-${wA})`
+      }
+      defaultSummary = decidedSubs
+        .map(r => {
+          const wName =
+            r.winner_side === 'a'
+              ? teamA?.name || 'Team A'
+              : r.winner_side === 'b'
+              ? teamB?.name || 'Team B'
+              : null
+          return wName ? `${r.label}: ${wName} Won` : `${r.label}: Draw`
+        })
+        .join(' · ')
+    } else if (winner && teamA && winner.id === teamA.id) {
       aScore = 'WIN'
       bScore = 'LOSE'
       defaultSummary = `${teamA.name} won`

@@ -113,6 +113,12 @@ export interface LiveMatchState {
   events: MatchEvent[]
 }
 
+export interface CustomSubMatchResult {
+  match_number: number
+  label: string
+  winner_side: 'a' | 'b' | 'draw' | null
+}
+
 export interface MatchScoreData {
   scoring_type?: ScoringType
   // Cricket
@@ -134,6 +140,7 @@ export interface MatchScoreData {
   // Live rich scorecard state (Volleyball & all non-cricket sports)
   live_state?: LiveMatchState
   // Common
+  custom_sub_results?: CustomSubMatchResult[]
   result_summary?: string | null
   player_of_match?: string | null
   notes?: string | null
