@@ -242,6 +242,9 @@ export default function SportLiveScorecard({
     return Math.max(maxP, config.mode === 'sets' ? config.defaultPointsPerSet || 25 : 10)
   }, [wormPoints, config])
 
+  const isResultOnly =
+    Boolean(config.resultOnly) || liveMatch.score_data?.scoring_type === 'custom'
+  const effectiveTab = isResultOnly ? 'info' : activeTab
   const sets = liveState.sets ?? []
   const periods = liveState.period_scores ?? []
   const isTeamTie =
@@ -368,7 +371,31 @@ export default function SportLiveScorecard({
                     )}
                   </div>
 
-                  {config.mode === 'sets' && !isSingleMatchPoints ? (
+                  {isResultOnly ? (
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span
+                        className={`rounded-xl px-3 py-1 font-sans text-2xl sm:text-3xl font-black tracking-tight ${
+                          liveMatch.winner_team_id === teamA?.id
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                            : liveMatch.winner_team_id === teamB?.id
+                            ? 'bg-rose-500/15 text-rose-300 border border-rose-400/30'
+                            : liveMatch.status === 'completed'
+                            ? 'bg-slate-800 text-amber-200 border border-slate-700'
+                            : 'bg-slate-800 text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {liveMatch.winner_team_id === teamA?.id
+                          ? 'WIN'
+                          : liveMatch.winner_team_id === teamB?.id
+                          ? 'LOSE'
+                          : liveMatch.status === 'completed'
+                          ? 'DRAW'
+                          : liveMatch.status === 'live'
+                          ? 'IN PLAY'
+                          : 'PENDING'}
+                      </span>
+                    </div>
+                  ) : config.mode === 'sets' && !isSingleMatchPoints ? (
                     <div className="flex items-baseline gap-2.5 mt-0.5">
                       <span className="font-sans text-4xl sm:text-5xl font-black tracking-tight text-[#2dd4bf]">
                         {situation.setsWonA}
@@ -406,7 +433,9 @@ export default function SportLiveScorecard({
               {/* Center VS & Set/Period Pills */}
               <div className="flex flex-col items-center justify-center text-center px-2">
                 <span className="rounded-full bg-slate-800 border border-slate-700 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-slate-300">
-                  {isTeamTie && activeSubMatch
+                  {isResultOnly
+                    ? liveMatch.round_name
+                    : isTeamTie && activeSubMatch
                     ? `${activeSubMatch.label} · G${situation.currentSet?.set_number ?? 1}`
                     : isSingleMatchPoints
                     ? 'Single Match'
@@ -519,7 +548,31 @@ export default function SportLiveScorecard({
                     </h3>
                   </div>
 
-                  {config.mode === 'sets' && !isSingleMatchPoints ? (
+                  {isResultOnly ? (
+                    <div className="flex items-baseline gap-2 mt-1 md:justify-end">
+                      <span
+                        className={`rounded-xl px-3 py-1 font-sans text-2xl sm:text-3xl font-black tracking-tight ${
+                          liveMatch.winner_team_id === teamB?.id
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                            : liveMatch.winner_team_id === teamA?.id
+                            ? 'bg-rose-500/15 text-rose-300 border border-rose-400/30'
+                            : liveMatch.status === 'completed'
+                            ? 'bg-slate-800 text-amber-200 border border-slate-700'
+                            : 'bg-slate-800 text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {liveMatch.winner_team_id === teamB?.id
+                          ? 'WIN'
+                          : liveMatch.winner_team_id === teamA?.id
+                          ? 'LOSE'
+                          : liveMatch.status === 'completed'
+                          ? 'DRAW'
+                          : liveMatch.status === 'live'
+                          ? 'IN PLAY'
+                          : 'PENDING'}
+                      </span>
+                    </div>
+                  ) : config.mode === 'sets' && !isSingleMatchPoints ? (
                     <div className="flex items-baseline gap-2.5 mt-0.5 md:justify-end">
                       {situation.currentSet && (
                         <span className="mr-1 rounded-lg bg-slate-800/90 border border-slate-700 px-2.5 py-0.5 text-lg font-extrabold text-white">
@@ -574,22 +627,25 @@ export default function SportLiveScorecard({
           {/* 2. SUB-NAVIGATION TABS                                    */}
           {/* ========================================================= */}
           <div className="flex items-center gap-1 border-b border-sand pb-1 text-sm overflow-x-auto">
-            {[
-              { id: 'info', label: 'Match info' },
-              { id: 'live', label: 'Live' },
-              { id: 'scorecard', label: 'Scorecard' },
-              { id: 'charts', label: 'Momentum & Charts' },
-            ].map(tab => (
+            {(isResultOnly
+              ? [{ id: 'info', label: 'Match Result & Info' }]
+              : [
+                  { id: 'info', label: 'Match info' },
+                  { id: 'live', label: 'Live' },
+                  { id: 'scorecard', label: 'Scorecard' },
+                  { id: 'charts', label: 'Momentum & Charts' },
+                ]
+            ).map(tab => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as typeof activeTab)}
                 className={`relative px-4 py-2 font-bold transition text-xs sm:text-sm cursor-pointer whitespace-nowrap ${
-                  activeTab === tab.id ? 'text-bark' : 'text-bark-soft hover:text-bark'
+                  effectiveTab === tab.id ? 'text-bark' : 'text-bark-soft hover:text-bark'
                 }`}
               >
                 {tab.label}
-                {activeTab === tab.id && (
+                {effectiveTab === tab.id && (
                   <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-red-600 rounded-full" />
                 )}
               </button>
@@ -599,7 +655,7 @@ export default function SportLiveScorecard({
           {/* ========================================================= */}
           {/* 3. TAB CONTENT: LIVE                                      */}
           {/* ========================================================= */}
-          {activeTab === 'live' && (
+          {effectiveTab === 'live' && (
             <div className="grid gap-4 lg:grid-cols-12 items-start">
               {/* LEFT 7/12 */}
               <div className="lg:col-span-7 space-y-4">
@@ -1101,7 +1157,7 @@ export default function SportLiveScorecard({
           {/* ========================================================= */}
           {/* 4. TAB CONTENT: SCORECARD                                 */}
           {/* ========================================================= */}
-          {activeTab === 'scorecard' && (
+          {effectiveTab === 'scorecard' && (
             <div className="space-y-4">
               {/* Team Toggle Buttons */}
               <div className="flex flex-wrap items-center gap-3">
@@ -1365,7 +1421,7 @@ export default function SportLiveScorecard({
           {/* ========================================================= */}
           {/* 5. TAB CONTENT: CHARTS & MOMENTUM                         */}
           {/* ========================================================= */}
-          {activeTab === 'charts' && (
+          {effectiveTab === 'charts' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sand pb-3">
                 <div>
@@ -1586,15 +1642,19 @@ export default function SportLiveScorecard({
           {/* ========================================================= */}
           {/* 6. TAB CONTENT: MATCH INFO                                */}
           {/* ========================================================= */}
-          {activeTab === 'info' && (
+          {effectiveTab === 'info' && (
             <div className="rounded-3xl border border-sand bg-white p-5 space-y-4 text-xs shadow-soft">
-              <h4 className="font-serif text-base font-bold text-bark">Tournament & Match Info</h4>
+              <h4 className="font-serif text-base font-bold text-bark">
+                {isResultOnly ? 'Match Result & Info' : 'Tournament & Match Info'}
+              </h4>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="rounded-2xl border border-sand/60 p-3 bg-cream/30">
                   <span className="text-bark-soft block text-[11px] uppercase">Sport & Format</span>
                   <p className="font-bold text-bark mt-1">
                     {config.emoji} {resolvedSportName} ·{' '}
-                    {isTeamTie
+                    {isResultOnly
+                      ? 'Win / Lose Result Only'
+                      : isTeamTie
                       ? `Team Battle (${subMatches.length} Matches · Best of ${liveState.best_of ?? config.defaultBestOf}, ${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
                       : isSingleMatchPoints
                       ? `Single Match (${liveState.points_per_set ?? config.defaultPointsPerSet} pts)`
@@ -1630,6 +1690,71 @@ export default function SportLiveScorecard({
                   </p>
                 </div>
               </div>
+
+              {isResultOnly && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[
+                    { team: teamA, side: 'a' as const },
+                    { team: teamB, side: 'b' as const },
+                  ].map(({ team, side }) => {
+                    const isWin = Boolean(liveMatch.winner_team_id && team && liveMatch.winner_team_id === team.id)
+                    const isLose = Boolean(liveMatch.winner_team_id && team && liveMatch.winner_team_id !== team.id)
+                    const roster = team
+                      ? participants.filter(p => p.team_id === team.id && (!sport || p.sport_id === sport.id))
+                      : []
+                    return (
+                      <div
+                        key={side}
+                        className={`rounded-2xl border p-3.5 ${
+                          isWin
+                            ? 'border-emerald-300 bg-emerald-50/50'
+                            : isLose
+                            ? 'border-rose-200 bg-rose-50/30'
+                            : 'border-sand/60 bg-cream/20'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-2 font-bold text-sm text-bark">
+                            <ColourDot colour={team?.colour} />
+                            {team?.name ?? (side === 'a' ? 'Team A' : 'Team B')}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                              isWin
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : isLose
+                                ? 'bg-rose-100 text-rose-800'
+                                : liveMatch.status === 'completed'
+                                ? 'bg-sand text-bark'
+                                : 'bg-cream text-bark-soft'
+                            }`}
+                          >
+                            {isWin
+                              ? 'Win'
+                              : isLose
+                              ? 'Lose'
+                              : liveMatch.status === 'completed'
+                              ? 'Draw'
+                              : 'Pending'}
+                          </span>
+                        </div>
+                        {roster.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {roster.map(p => (
+                              <span
+                                key={p.id}
+                                className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-bark border border-sand/70"
+                              >
+                                {p.player_name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
 
               {liveMatch.score_data?.notes && (
                 <div className="rounded-2xl border border-sand/60 p-3 bg-cream/20">

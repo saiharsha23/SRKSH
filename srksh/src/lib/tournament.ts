@@ -26,13 +26,13 @@ export function detectScoringType(sportName: string, category?: string | null): 
   ) {
     return 'sets'
   }
+  if (combined.includes('carrom')) return 'custom'
   if (
     combined.includes('kabaddi') ||
     combined.includes('basketball') ||
     combined.includes('tug of war') ||
     combined.includes('kho kho') ||
     combined.includes('dodgeball') ||
-    combined.includes('carrom') ||
     combined.includes('chess')
   ) {
     return 'points'
@@ -525,7 +525,8 @@ export function generateKnockoutFixtures(
 export function formatMatchScoreDisplay(
   match: SportMatch,
   teamA?: Team | null,
-  teamB?: Team | null
+  teamB?: Team | null,
+  sportName?: string | null
 ): {
   aScore: string
   bScore: string
@@ -534,7 +535,15 @@ export function formatMatchScoreDisplay(
   playerOfMatch?: string | null
 } {
   const d: MatchScoreData = match.score_data || {}
-  const type = d.scoring_type || 'points'
+  const hasSavedPoints =
+    (d.team_a_points !== undefined && d.team_a_points !== '') ||
+    (d.team_b_points !== undefined && d.team_b_points !== '') ||
+    Boolean(d.live_state?.events?.length)
+  const isDetectedCustom = Boolean(sportName && detectScoringType(sportName) === 'custom')
+  const type =
+    d.scoring_type === 'custom' || (isDetectedCustom && !hasSavedPoints)
+      ? 'custom'
+      : d.scoring_type || 'points'
   const winner = match.winner_team_id
     ? match.winner_team_id === teamA?.id
       ? teamA
@@ -666,6 +675,23 @@ export function formatMatchScoreDisplay(
           defaultSummary = `${winner.name} won`
         }
       }
+    }
+  } else if (type === 'custom') {
+    // Result-only (Win / Lose) sports such as Carrom
+    if (winner && teamA && winner.id === teamA.id) {
+      aScore = 'WIN'
+      bScore = 'LOSE'
+      defaultSummary = `${teamA.name} won`
+    } else if (winner && teamB && winner.id === teamB.id) {
+      aScore = 'LOSE'
+      bScore = 'WIN'
+      defaultSummary = `${teamB.name} won`
+    } else if (match.status === 'completed') {
+      aScore = 'DRAW'
+      bScore = 'DRAW'
+      defaultSummary = 'Match drawn'
+    } else if (match.status === 'live') {
+      defaultSummary = 'Match in progress'
     }
   } else {
     // points / generic

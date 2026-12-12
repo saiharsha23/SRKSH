@@ -283,7 +283,7 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
           {sportMatches.map(m => {
             const teamA = teamName(m.team_a_id ?? '')
             const teamB = teamName(m.team_b_id ?? '')
-            const sc = formatMatchScoreDisplay(m, teamA, teamB)
+            const sc = formatMatchScoreDisplay(m, teamA, teamB, sport.name)
 
             return (
               <div
@@ -339,7 +339,17 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                         <Trophy className="h-3.5 w-3.5 text-gold shrink-0" />
                       )}
                     </div>
-                    <span className="font-serif font-bold text-terracotta-deep">
+                    <span
+                      className={`font-serif font-bold ${
+                        sc.aScore === 'WIN'
+                          ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 font-sans text-xs text-emerald-800'
+                          : sc.aScore === 'LOSE'
+                          ? 'rounded-full bg-rose-50 px-2.5 py-0.5 font-sans text-xs font-semibold text-rose-700'
+                          : sc.aScore === 'DRAW'
+                          ? 'rounded-full bg-sand/70 px-2.5 py-0.5 font-sans text-xs font-semibold text-bark'
+                          : 'text-terracotta-deep'
+                      }`}
+                    >
                       {sc.aScore || '—'}
                     </span>
                   </div>
@@ -358,7 +368,17 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                         <Trophy className="h-3.5 w-3.5 text-gold shrink-0" />
                       )}
                     </div>
-                    <span className="font-serif font-bold text-terracotta-deep">
+                    <span
+                      className={`font-serif font-bold ${
+                        sc.bScore === 'WIN'
+                          ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 font-sans text-xs text-emerald-800'
+                          : sc.bScore === 'LOSE'
+                          ? 'rounded-full bg-rose-50 px-2.5 py-0.5 font-sans text-xs font-semibold text-rose-700'
+                          : sc.bScore === 'DRAW'
+                          ? 'rounded-full bg-sand/70 px-2.5 py-0.5 font-sans text-xs font-semibold text-bark'
+                          : 'text-terracotta-deep'
+                      }`}
+                    >
                       {sc.bScore || '—'}
                     </span>
                   </div>
@@ -417,6 +437,8 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                         ? m.status === 'live'
                           ? '🔴 View Live Scorecard (Batters & Bowler) →'
                           : '📊 View Scorecard, Batters & Bowler Stats →'
+                        : sportConfig.resultOnly || m.score_data?.scoring_type === 'custom'
+                        ? `${sportConfig.emoji} View Match Result & Teams →`
                         : m.status === 'live'
                         ? `🔴 View Live ${sport.name} Scorecard →`
                         : `${sportConfig.emoji} View Scorecard & Match Stats →`}

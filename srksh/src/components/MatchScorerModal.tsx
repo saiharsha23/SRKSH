@@ -34,8 +34,10 @@ export default function MatchScorerModal({
     (match.score_data?.team_a_points !== undefined && match.score_data?.team_a_points !== '') ||
     (match.score_data?.team_b_points !== undefined && match.score_data?.team_b_points !== '')
   const initialType: ScoringType =
-    detectedType === 'sets' && match.score_data?.scoring_type === 'points' && !hasSavedPoints
-      ? 'sets'
+    (detectedType === 'sets' || detectedType === 'custom') &&
+    match.score_data?.scoring_type === 'points' &&
+    !hasSavedPoints
+      ? detectedType
       : match.score_data?.scoring_type || detectedType
 
   const [scoringType, setScoringType] = useState<ScoringType>(initialType)
@@ -157,6 +159,14 @@ export default function MatchScorerModal({
             nextSummary = validSets ? `Tied ${sA}-${sB} (${validSets})` : `Tied ${sA}-${sB}`
           }
         }
+      } else if (scoringType === 'custom') {
+        if (winnerTeamId && teamA && winnerTeamId === teamA.id) {
+          nextSummary = `${teamA.name} won`
+        } else if (winnerTeamId && teamB && winnerTeamId === teamB.id) {
+          nextSummary = `${teamB.name} won`
+        } else if (status === 'completed') {
+          nextSummary = 'Match drawn'
+        }
       } else {
         const pA = Number(aPoints)
         const pB = Number(bPoints)
@@ -185,6 +195,8 @@ export default function MatchScorerModal({
       teamA,
       teamB,
       scoringType,
+      status,
+      winnerTeamId,
       aRuns,
       bRuns,
       bWkts,
@@ -336,6 +348,10 @@ export default function MatchScorerModal({
               ? 'Full Time'
               : `${cfg.periodLabel} ${activeIdx >= 0 ? activeIdx + 1 : Math.max(1, cleanedSets.length)}`,
         }
+      } else if (scoringType === 'custom') {
+        delete scoreData.team_a_points
+        delete scoreData.team_b_points
+        delete scoreData.live_state
       } else {
         scoreData.team_a_points = aPoints
         scoreData.team_b_points = bPoints
@@ -509,6 +525,7 @@ export default function MatchScorerModal({
                   ['football', '⚽ Football'],
                   ['sets', '🏐 Sets / Rackets'],
                   ['points', '🤼 Points / Generic'],
+                  ['custom', '🎯 Win / Lose'],
                 ] as const
               ).map(([t, label]) => (
                 <button
@@ -744,6 +761,92 @@ export default function MatchScorerModal({
                     </Field>
                   ))}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* RESULT-ONLY (WIN / LOSE) SCORING (E.G. CARROM) */}
+          {scoringType === 'custom' && (
+            <div className="space-y-3">
+              <p className="text-xs text-bark-soft">
+                This sport tracks only <strong>Win / Lose</strong> results (no numeric points).
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!teamA) return
+                    setManualWinnerOverride(false)
+                    setManualSummaryOverride(false)
+                    setWinnerTeamId(teamA.id)
+                    setStatus('completed')
+                    setSummary(`${teamA.name} won`)
+                  }}
+                  className={`rounded-2xl border p-3 text-left transition ${
+                    winnerTeamId && winnerTeamId === teamA?.id
+                      ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/30 text-emerald-950'
+                      : 'border-sand bg-white text-bark hover:bg-cream'
+                  }`}
+                >
+                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                    🏆 Winner
+                  </div>
+                  <div className="mt-1 font-serif text-sm font-bold truncate">
+                    {teamA?.name ?? 'Team A'} Won
+                  </div>
+                  <div className="text-[11px] text-bark-soft truncate">
+                    {teamB?.name ?? 'Team B'} Lost
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!teamB) return
+                    setManualWinnerOverride(false)
+                    setManualSummaryOverride(false)
+                    setWinnerTeamId(teamB.id)
+                    setStatus('completed')
+                    setSummary(`${teamB.name} won`)
+                  }}
+                  className={`rounded-2xl border p-3 text-left transition ${
+                    winnerTeamId && winnerTeamId === teamB?.id
+                      ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500/30 text-emerald-950'
+                      : 'border-sand bg-white text-bark hover:bg-cream'
+                  }`}
+                >
+                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                    🏆 Winner
+                  </div>
+                  <div className="mt-1 font-serif text-sm font-bold truncate">
+                    {teamB?.name ?? 'Team B'} Won
+                  </div>
+                  <div className="text-[11px] text-bark-soft truncate">
+                    {teamA?.name ?? 'Team A'} Lost
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualWinnerOverride(false)
+                    setManualSummaryOverride(false)
+                    setWinnerTeamId('')
+                    setStatus('completed')
+                    setSummary('Match drawn')
+                  }}
+                  className={`rounded-2xl border p-3 text-left transition ${
+                    status === 'completed' && !winnerTeamId
+                      ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-500/30 text-bark'
+                      : 'border-sand bg-white text-bark hover:bg-cream'
+                  }`}
+                >
+                  <div className="text-xs font-bold uppercase tracking-wider text-bark-soft">
+                    🤝 Draw
+                  </div>
+                  <div className="mt-1 font-serif text-sm font-bold">Match Drawn</div>
+                  <div className="text-[11px] text-bark-soft">No winner</div>
+                </button>
               </div>
             </div>
           )}

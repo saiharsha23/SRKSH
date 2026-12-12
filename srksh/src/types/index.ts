@@ -38,6 +38,7 @@ export type SportKind =
   | 'basketball'
   | 'kho_kho'
   | 'tug_of_war'
+  | 'carrom'
   | 'generic'
 
 export interface MatchEvent {

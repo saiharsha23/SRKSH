@@ -413,7 +413,9 @@ export default function MatchScheduleManager({
                 {matches.map(m => {
                   const teamA = teams.find(t => t.id === m.team_a_id)
                   const teamB = teams.find(t => t.id === m.team_b_id)
-                  const scoreDisplay = formatMatchScoreDisplay(m, teamA, teamB)
+                  const scoreDisplay = formatMatchScoreDisplay(m, teamA, teamB, sport.name)
+                  const isResultOnlyMatch =
+                    Boolean(sportConfig.resultOnly) || m.score_data?.scoring_type === 'custom'
 
                   return (
                     <div
@@ -470,7 +472,17 @@ export default function MatchScheduleManager({
                               <Trophy className="h-3.5 w-3.5 text-gold shrink-0" />
                             )}
                           </div>
-                          <span className="text-sm font-semibold text-terracotta-deep">
+                          <span
+                            className={`text-sm font-semibold ${
+                              scoreDisplay.aScore === 'WIN'
+                                ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800'
+                                : scoreDisplay.aScore === 'LOSE'
+                                ? 'rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700'
+                                : scoreDisplay.aScore === 'DRAW'
+                                ? 'rounded-full bg-sand/70 px-2.5 py-0.5 text-xs font-semibold text-bark'
+                                : 'text-terracotta-deep'
+                            }`}
+                          >
                             {scoreDisplay.aScore || '—'}
                           </span>
                         </div>
@@ -492,7 +504,17 @@ export default function MatchScheduleManager({
                               <Trophy className="h-3.5 w-3.5 text-gold shrink-0" />
                             )}
                           </div>
-                          <span className="text-sm font-semibold text-terracotta-deep">
+                          <span
+                            className={`text-sm font-semibold ${
+                              scoreDisplay.bScore === 'WIN'
+                                ? 'rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800'
+                                : scoreDisplay.bScore === 'LOSE'
+                                ? 'rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700'
+                                : scoreDisplay.bScore === 'DRAW'
+                                ? 'rounded-full bg-sand/70 px-2.5 py-0.5 text-xs font-semibold text-bark'
+                                : 'text-terracotta-deep'
+                            }`}
+                          >
                             {scoreDisplay.bScore || '—'}
                           </span>
                         </div>
@@ -591,6 +613,24 @@ export default function MatchScheduleManager({
                                 📊 Card
                               </button>
                             </>
+                          ) : isResultOnlyMatch ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-outline btn-sm py-1 px-2.5 text-xs font-semibold flex items-center gap-1 border-saffron bg-saffron-soft/40 text-bark hover:bg-saffron-soft"
+                                onClick={() => setActiveScorerMatch(m)}
+                              >
+                                {sportConfig.emoji} Win / Lose
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-outline btn-sm py-1 px-2 text-xs flex items-center gap-1"
+                                onClick={() => setSportScorecardMatch(m)}
+                                title="View Match Result Card"
+                              >
+                                📊 Card
+                              </button>
+                            </>
                           ) : (
                             <>
                               <button
@@ -611,14 +651,16 @@ export default function MatchScheduleManager({
                             </>
                           )}
 
-                          <button
-                            type="button"
-                            className="btn-outline btn-sm py-1 px-2.5 text-xs flex items-center gap-1"
-                            onClick={() => setActiveScorerMatch(m)}
-                          >
-                            <Edit3 className="h-3 w-3" />
-                            Score / Edit
-                          </button>
+                          {!isResultOnlyMatch && (
+                            <button
+                              type="button"
+                              className="btn-outline btn-sm py-1 px-2.5 text-xs flex items-center gap-1"
+                              onClick={() => setActiveScorerMatch(m)}
+                            >
+                              <Edit3 className="h-3 w-3" />
+                              Score / Edit
+                            </button>
+                          )}
 
                           <button
                             type="button"

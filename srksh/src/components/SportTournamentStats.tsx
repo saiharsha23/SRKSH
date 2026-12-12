@@ -48,6 +48,8 @@ export default function SportTournamentStats({
     [sportMatches, teams, config]
   )
 
+  const isResultOnly = Boolean(config.resultOnly)
+
   const spotlights = config.spotlightTitles.map((sp, idx) => {
     const sorted = [...playerLeaders].sort((a, b) => {
       const vA = sp.statKey === 'points' ? a.points : sp.statKey === 'actions' ? a.actions : a.stats[sp.statKey] ?? 0
@@ -86,29 +88,31 @@ export default function SportTournamentStats({
     >
       <div className="space-y-5">
         {/* Top 3 Spotlight Cards */}
-        <div className="grid gap-3 sm:grid-cols-3">
-          {spotlights.map(sp => (
-            <div key={sp.title} className={`rounded-2xl border p-4 shadow-sm ${sp.palette}`}>
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider">
-                <span>{sp.title}</span>
-                <span className="rounded-full bg-white/60 px-2 py-0.5 text-[10px]">{sp.badge}</span>
-              </div>
-              <div className="mt-2.5">
-                <p className="font-serif text-lg font-bold text-bark">
-                  {sp.holder ? sp.holder.name : '—'}
-                </p>
-                <div className="flex items-center gap-1.5 text-xs text-bark-soft mt-0.5">
-                  <ColourDot colour={sp.holder?.teamColour} />
-                  <span>{sp.holder?.teamName ?? 'TBD'}</span>
+        {!isResultOnly && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {spotlights.map(sp => (
+              <div key={sp.title} className={`rounded-2xl border p-4 shadow-sm ${sp.palette}`}>
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider">
+                  <span>{sp.title}</span>
+                  <span className="rounded-full bg-white/60 px-2 py-0.5 text-[10px]">{sp.badge}</span>
                 </div>
-                <div className="mt-2 flex items-baseline gap-1.5">
-                  <span className="font-serif text-2xl font-black text-bark">{sp.value}</span>
-                  <span className="text-xs text-bark-soft">{sp.unit}</span>
+                <div className="mt-2.5">
+                  <p className="font-serif text-lg font-bold text-bark">
+                    {sp.holder ? sp.holder.name : '—'}
+                  </p>
+                  <div className="flex items-center gap-1.5 text-xs text-bark-soft mt-0.5">
+                    <ColourDot colour={sp.holder?.teamColour} />
+                    <span>{sp.holder?.teamName ?? 'TBD'}</span>
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span className="font-serif text-2xl font-black text-bark">{sp.value}</span>
+                    <span className="text-xs text-bark-soft">{sp.unit}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         {/* Subtabs + Print */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sand pb-2">
@@ -122,15 +126,17 @@ export default function SportTournamentStats({
             >
               🏆 Points Table
             </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('leaders')}
-              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                activeTab === 'leaders' ? 'bg-bark text-ivory' : 'bg-sand/40 text-bark hover:bg-sand/70'
-              }`}
-            >
-              ⭐ Player Leaders ({playerLeaders.length})
-            </button>
+            {!isResultOnly && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('leaders')}
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                  activeTab === 'leaders' ? 'bg-bark text-ivory' : 'bg-sand/40 text-bark hover:bg-sand/70'
+                }`}
+              >
+                ⭐ Player Leaders ({playerLeaders.length})
+              </button>
+            )}
           </div>
 
           <button
@@ -154,17 +160,21 @@ export default function SportTournamentStats({
                   <th className="px-3 py-2.5 text-center">W</th>
                   <th className="px-3 py-2.5 text-center">L</th>
                   <th className="px-3 py-2.5 text-center">D</th>
-                  <th className="px-3 py-2.5 text-center">
-                    {config.mode === 'sets' ? 'Sets F-A' : 'For-Agst'}
-                  </th>
-                  <th className="px-3 py-2.5 text-center">Diff</th>
+                  {!isResultOnly && (
+                    <>
+                      <th className="px-3 py-2.5 text-center">
+                        {config.mode === 'sets' ? 'Sets F-A' : 'For-Agst'}
+                      </th>
+                      <th className="px-3 py-2.5 text-center">Diff</th>
+                    </>
+                  )}
                   <th className="px-4 py-2.5 text-right font-bold">Pts</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-sand/50">
                 {!standings.length ? (
                   <tr>
-                    <td colSpan={9} className="px-4 py-8 text-center text-bark-soft italic">
+                    <td colSpan={isResultOnly ? 7 : 9} className="px-4 py-8 text-center text-bark-soft italic">
                       No completed matches recorded for {sport.name} yet.
                     </td>
                   </tr>
@@ -181,12 +191,16 @@ export default function SportTournamentStats({
                       <td className="px-3 py-3 text-center font-bold text-emerald-700">{row.won}</td>
                       <td className="px-3 py-3 text-center text-red-700">{row.lost}</td>
                       <td className="px-3 py-3 text-center">{row.tied}</td>
-                      <td className="px-3 py-3 text-center text-bark-soft">
-                        {row.forVal}-{row.againstVal}
-                      </td>
-                      <td className="px-3 py-3 text-center font-semibold">
-                        {row.diff > 0 ? `+${row.diff}` : row.diff}
-                      </td>
+                      {!isResultOnly && (
+                        <>
+                          <td className="px-3 py-3 text-center text-bark-soft">
+                            {row.forVal}-{row.againstVal}
+                          </td>
+                          <td className="px-3 py-3 text-center font-semibold">
+                            {row.diff > 0 ? `+${row.diff}` : row.diff}
+                          </td>
+                        </>
+                      )}
                       <td className="px-4 py-3 text-right font-serif text-base font-black text-terracotta-deep">
                         {row.points}
                       </td>

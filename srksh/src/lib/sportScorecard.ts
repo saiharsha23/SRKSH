@@ -34,6 +34,7 @@ export interface SportConfig {
   winByTwo: boolean
   hasServe: boolean
   hasTimeouts: boolean
+  resultOnly?: boolean
   periodLabel: string
   defaultPeriodNames: string[]
   actions: SportActionDef[]
@@ -70,11 +71,13 @@ export function detectSportKind(
   if (combined.includes('basketball')) return 'basketball'
   if (combined.includes('kho kho') || combined.includes('kho-kho')) return 'kho_kho'
   if (combined.includes('tug of war') || combined.includes('tug-of-war')) return 'tug_of_war'
+  if (combined.includes('carrom')) return 'carrom'
 
   // Fallback by scoring_type if set manually
   if (scoreData?.scoring_type === 'cricket') return 'cricket'
   if (scoreData?.scoring_type === 'football') return 'football'
   if (scoreData?.scoring_type === 'sets') return 'volleyball'
+  if (scoreData?.scoring_type === 'custom') return 'carrom'
   return 'generic'
 }
 
@@ -685,6 +688,30 @@ export function getSportConfig(kind: SportKind): SportConfig {
           { title: 'Top Anchor', badge: 'Points', statKey: 'points', unit: 'pts' },
           { title: 'Pull Leader', badge: 'Pulls', statKey: 'pulls', unit: 'pulls' },
           { title: 'Match MVP', badge: 'Impact', statKey: 'points', unit: 'pts' },
+        ],
+      }
+    case 'carrom':
+      return {
+        kind: 'carrom',
+        label: 'Carrom',
+        emoji: '🎯',
+        scoringType: 'custom',
+        mode: 'periods',
+        defaultBestOf: 1,
+        defaultPointsPerSet: 0,
+        defaultDecidingSetPoints: 0,
+        winByTwo: false,
+        hasServe: false,
+        hasTimeouts: false,
+        resultOnly: true,
+        periodLabel: 'Match',
+        defaultPeriodNames: ['Match'],
+        actions: [],
+        statColumns: [],
+        spotlightTitles: [
+          { title: 'Winner', badge: 'Win', statKey: 'points', unit: 'wins' },
+          { title: 'Matches', badge: 'Played', statKey: 'actions', unit: 'matches' },
+          { title: 'Standings', badge: 'Pts', statKey: 'points', unit: 'pts' },
         ],
       }
     default:
@@ -1350,6 +1377,37 @@ export function calculateMatchSituation(
       isSetPointB,
       isMatchPointA,
       isMatchPointB,
+      situationText,
+      winProbA,
+      winProbB: 100 - winProbA,
+    }
+  }
+
+  if (config.resultOnly || match.score_data?.scoring_type === 'custom') {
+    const wonA = Boolean(match.winner_team_id && teamA && match.winner_team_id === teamA.id)
+    const wonB = Boolean(match.winner_team_id && teamB && match.winner_team_id === teamB.id)
+    const situationText =
+      match.score_data?.result_summary ||
+      (wonA
+        ? `🏆 ${nameA} won`
+        : wonB
+        ? `🏆 ${nameB} won`
+        : match.status === 'completed'
+        ? 'Match drawn'
+        : match.status === 'live'
+        ? 'Match in progress'
+        : 'Match scheduled')
+    const winProbA = wonA ? 100 : wonB ? 0 : 50
+    return {
+      setsWonA: wonA ? 1 : 0,
+      setsWonB: wonB ? 1 : 0,
+      totalScoreA: wonA ? 1 : 0,
+      totalScoreB: wonB ? 1 : 0,
+      currentSet: null,
+      isSetPointA: false,
+      isSetPointB: false,
+      isMatchPointA: false,
+      isMatchPointB: false,
       situationText,
       winProbA,
       winProbB: 100 - winProbA,
