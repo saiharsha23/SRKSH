@@ -1,4 +1,5 @@
 import type { Team, SportMatch, ScoringType, MatchScoreData } from '../types'
+import { getCustomSubMatchPoints, summarizeCustomSubMatches } from './sportScorecard'
 
 /**
  * Detects the best scoring engine for a given sport name or category.
@@ -681,27 +682,27 @@ export function formatMatchScoreDisplay(
     const subResults = d.custom_sub_results ?? []
     const decidedSubs = subResults.filter(r => r.winner_side != null)
     if (decidedSubs.length > 0) {
-      const wA = decidedSubs.filter(r => r.winner_side === 'a').length
-      const wB = decidedSubs.filter(r => r.winner_side === 'b').length
-      if (wA > wB) {
-        aScore = `WIN (${wA}-${wB})`
-        bScore = `LOSE (${wB}-${wA})`
-      } else if (wB > wA) {
-        aScore = `LOSE (${wA}-${wB})`
-        bScore = `WIN (${wB}-${wA})`
+      const { ptsA, ptsB } = summarizeCustomSubMatches(decidedSubs)
+      if (ptsA > ptsB) {
+        aScore = `WIN (${ptsA}-${ptsB})`
+        bScore = `LOSE (${ptsB}-${ptsA})`
+      } else if (ptsB > ptsA) {
+        aScore = `LOSE (${ptsA}-${ptsB})`
+        bScore = `WIN (${ptsB}-${ptsA})`
       } else {
-        aScore = `SPLIT (${wA}-${wB})`
-        bScore = `SPLIT (${wB}-${wA})`
+        aScore = `SPLIT (${ptsA}-${ptsB})`
+        bScore = `SPLIT (${ptsB}-${ptsA})`
       }
       defaultSummary = decidedSubs
         .map(r => {
+          const pts = getCustomSubMatchPoints(r)
           const wName =
             r.winner_side === 'a'
               ? teamA?.name || 'Team A'
               : r.winner_side === 'b'
               ? teamB?.name || 'Team B'
               : null
-          return wName ? `${r.label}: ${wName} Won` : `${r.label}: Draw`
+          return wName ? `${r.label}: ${wName} Won (+${pts})` : `${r.label}: Draw (+${pts / 2})`
         })
         .join(' · ')
     } else if (winner && teamA && winner.id === teamA.id) {

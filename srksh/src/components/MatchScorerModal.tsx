@@ -5,10 +5,12 @@ import { Field } from '../pages/admin/common'
 import { detectScoringType } from '../lib/tournament'
 import {
   detectSportKind,
+  getCustomSubMatchPoints,
   getSportConfig,
   normalizeLiveState,
   notifyLiveMatchUpdate,
   parseSetScorePair,
+  summarizeCustomSubMatches,
 } from '../lib/sportScorecard'
 
 interface MatchScorerModalProps {
@@ -79,13 +81,16 @@ export default function MatchScorerModal({
   const [aPoints, setAPoints] = useState(match.score_data?.team_a_points ?? '')
   const [bPoints, setBPoints] = useState(match.score_data?.team_b_points ?? '')
 
-  // Result-only sub-matches (e.g. Carrom: 2 matches inside a team tie)
+  // Result-only sub-matches (e.g. Carrom: Match 1 = 2 pts, Match 2 = 1 pt)
   const [customSubResults, setCustomSubResults] = useState<CustomSubMatchResult[]>(() =>
     match.score_data?.custom_sub_results?.length
-      ? match.score_data.custom_sub_results
+      ? match.score_data.custom_sub_results.map(sub => ({
+          ...sub,
+          points: getCustomSubMatchPoints(sub),
+        }))
       : [
-          { match_number: 1, label: 'Match 1', winner_side: null },
-          { match_number: 2, label: 'Match 2', winner_side: null },
+          { match_number: 1, label: 'Match 1', points: 2, winner_side: null },
+          { match_number: 2, label: 'Match 2', points: 1, winner_side: null },
         ]
   )
 
@@ -172,18 +177,18 @@ export default function MatchScorerModal({
       } else if (scoringType === 'custom') {
         const decided = customSubResults.filter(r => r.winner_side != null)
         if (decided.length > 0) {
-          const wA = decided.filter(r => r.winner_side === 'a').length
-          const wB = decided.filter(r => r.winner_side === 'b').length
-          nextWinner = wA > wB ? teamA.id : wB > wA ? teamB.id : ''
+          const { ptsA, ptsB } = summarizeCustomSubMatches(decided)
+          nextWinner = ptsA > ptsB ? teamA.id : ptsB > ptsA ? teamB.id : ''
           nextSummary = decided
             .map(r => {
+              const pts = getCustomSubMatchPoints(r)
               const wName =
                 r.winner_side === 'a'
                   ? teamA.name
                   : r.winner_side === 'b'
                   ? teamB.name
                   : null
-              return wName ? `${r.label}: ${wName} Won` : `${r.label}: Draw`
+              return wName ? `${r.label}: ${wName} Won (+${pts})` : `${r.label}: Draw (+${pts / 2})`
             })
             .join(' · ')
         } else if (winnerTeamId && winnerTeamId === teamA.id) {
@@ -798,7 +803,7 @@ export default function MatchScorerModal({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-bark-soft">
-                  Pick who <strong>Won</strong> each inner match (+2 pts per match win on the leaderboard).
+                  Pick who <strong>Won</strong> each inner match (Match 1: <strong>2 pts</strong>, Match 2: <strong>1 pt</strong>).
                 </p>
                 <button
                   type="button"
@@ -808,6 +813,7 @@ export default function MatchScorerModal({
                       {
                         match_number: prev.length + 1,
                         label: `Match ${prev.length + 1}`,
+                        points: 1,
                         winner_side: null,
                       },
                     ])
@@ -819,23 +825,44 @@ export default function MatchScorerModal({
               </div>
 
               <div className="space-y-2.5">
-                {customSubResults.map((sub, idx) => (
+                {customSubResults.map((sub, idx) => {
+                  const subPts = getCustomSubMatchPoints(sub)
+                  return (
                   <div
                     key={sub.match_number}
                     className="rounded-2xl border border-sand bg-white p-3 space-y-2"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-bark">
-                        {sub.label}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-bark">
+                          {sub.label}
+                        </span>
+                        <select
+                          aria-label={`${sub.label} points`}
+                          className="rounded-lg border border-sand bg-cream/60 px-2 py-0.5 text-[11px] font-bold text-bark"
+                          value={subPts}
+                          onChange={e => {
+                            const val = Math.max(1, Number(e.target.value) || 1)
+                            setManualWinnerOverride(false)
+                            setManualSummaryOverride(false)
+                            setCustomSubResults(prev =>
+                              prev.map((item, i) => (i === idx ? { ...item, points: val } : item))
+                            )
+                          }}
+                        >
+                          <option value={2}>2 pts</option>
+                          <option value={1}>1 pt</option>
+                          <option value={3}>3 pts</option>
+                        </select>
+                      </div>
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-semibold text-bark-soft">
                           {sub.winner_side === 'a'
-                            ? `${teamA?.name ?? 'Team A'} Won (+2 pts)`
+                            ? `${teamA?.name ?? 'Team A'} Won (+${subPts} pt${subPts === 1 ? '' : 's'})`
                             : sub.winner_side === 'b'
-                            ? `${teamB?.name ?? 'Team B'} Won (+2 pts)`
+                            ? `${teamB?.name ?? 'Team B'} Won (+${subPts} pt${subPts === 1 ? '' : 's'})`
                             : sub.winner_side === 'draw'
-                            ? 'Draw (+1 pt each)'
+                            ? `Draw (+${subPts / 2} pt each)`
                             : 'Pending'}
                         </span>
                         {customSubResults.length > 1 && (
@@ -934,19 +961,15 @@ export default function MatchScorerModal({
                       </button>
                     </div>
                   </div>
-                ))}
+                  )
+                })}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-bark px-3.5 py-2 text-xs text-ivory">
                 <span className="font-semibold">Points in this fixture:</span>
                 <span className="font-bold text-saffron">
                   {(() => {
-                    const pA =
-                      customSubResults.filter(r => r.winner_side === 'a').length * 2 +
-                      customSubResults.filter(r => r.winner_side === 'draw').length
-                    const pB =
-                      customSubResults.filter(r => r.winner_side === 'b').length * 2 +
-                      customSubResults.filter(r => r.winner_side === 'draw').length
+                    const { ptsA: pA, ptsB: pB } = summarizeCustomSubMatches(customSubResults)
                     return `${teamA?.name ?? 'Team A'}: ${pA} pt${pA === 1 ? '' : 's'} · ${teamB?.name ?? 'Team B'}: ${pB} pt${pB === 1 ? '' : 's'}`
                   })()}
                 </span>

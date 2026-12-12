@@ -417,7 +417,7 @@ export default function MatchScheduleManager({
               {sportConfig.emoji} {sport.name} Live Leaderboard
             </h4>
             <span className="text-[11px] font-semibold text-bark-soft">
-              +2 pts per inner match win · adds up across fixtures
+              Match 1: 2 pts · Match 2: 1 pt · adds up across fixtures
             </span>
           </div>
           <div className="overflow-x-auto">

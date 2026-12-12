@@ -116,6 +116,7 @@ export interface LiveMatchState {
 export interface CustomSubMatchResult {
   match_number: number
   label: string
+  points?: number
   winner_side: 'a' | 'b' | 'draw' | null
 }
 

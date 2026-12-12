@@ -20,9 +20,11 @@ import {
   calculateMatchSituation,
   calculatePlayerStatsFromEvents,
   detectSportKind,
+  getCustomSubMatchPoints,
   getSportConfig,
   normalizeLiveState,
   subscribeLiveMatchUpdates,
+  summarizeCustomSubMatches,
 } from '../lib/sportScorecard'
 
 interface SportLiveScorecardProps {
@@ -246,9 +248,9 @@ export default function SportLiveScorecard({
     Boolean(config.resultOnly) || liveMatch.score_data?.scoring_type === 'custom'
   const effectiveTab = isResultOnly ? 'info' : activeTab
   const customSubResults = liveMatch.score_data?.custom_sub_results ?? []
-  const customWinsA = customSubResults.filter(r => r.winner_side === 'a').length
-  const customWinsB = customSubResults.filter(r => r.winner_side === 'b').length
-  const hasCustomSubs = customSubResults.some(r => r.winner_side != null)
+  const { ptsA: customWinsA, ptsB: customWinsB, decidedCount } =
+    summarizeCustomSubMatches(customSubResults)
+  const hasCustomSubs = decidedCount > 0
   const sets = liveState.sets ?? []
   const periods = liveState.period_scores ?? []
   const isTeamTie =
@@ -1714,20 +1716,26 @@ export default function SportLiveScorecard({
                   </span>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {customSubResults.map(sub => {
+                      const subPts = getCustomSubMatchPoints(sub)
                       const winLabel =
                         sub.winner_side === 'a'
-                          ? `${teamA?.name ?? 'Team A'} Won (+2 pts)`
+                          ? `${teamA?.name ?? 'Team A'} Won (+${subPts} pt${subPts === 1 ? '' : 's'})`
                           : sub.winner_side === 'b'
-                          ? `${teamB?.name ?? 'Team B'} Won (+2 pts)`
+                          ? `${teamB?.name ?? 'Team B'} Won (+${subPts} pt${subPts === 1 ? '' : 's'})`
                           : sub.winner_side === 'draw'
-                          ? 'Draw (+1 pt)'
+                          ? `Draw (+${subPts / 2} pt)`
                           : 'Pending'
                       return (
                         <div
                           key={sub.match_number}
                           className="flex items-center justify-between rounded-xl border border-sand/60 bg-white px-3 py-2"
                         >
-                          <span className="font-bold text-bark">{sub.label}</span>
+                          <span className="font-bold text-bark">
+                            {sub.label}{' '}
+                            <span className="text-[10px] font-semibold text-bark-soft">
+                              ({subPts} pt{subPts === 1 ? '' : 's'})
+                            </span>
+                          </span>
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                               sub.winner_side === 'a' || sub.winner_side === 'b'

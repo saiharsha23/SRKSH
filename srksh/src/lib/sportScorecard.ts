@@ -1,4 +1,5 @@
 import type {
+  CustomSubMatchResult,
   LiveMatchState,
   MatchEvent,
   MatchScoreData,
@@ -1549,6 +1550,48 @@ export function calculateActionBreakdown(events: MatchEvent[], config: SportConf
   })
 }
 
+export function getCustomSubMatchPoints(
+  sub: Pick<CustomSubMatchResult, 'match_number' | 'points'>
+): number {
+  if (typeof sub.points === 'number' && Number.isFinite(sub.points) && sub.points > 0) {
+    return sub.points
+  }
+  return sub.match_number === 1 ? 2 : 1
+}
+
+export function summarizeCustomSubMatches(subs: CustomSubMatchResult[]): {
+  decidedCount: number
+  winsA: number
+  winsB: number
+  draws: number
+  ptsA: number
+  ptsB: number
+} {
+  let decidedCount = 0
+  let winsA = 0
+  let winsB = 0
+  let draws = 0
+  let ptsA = 0
+  let ptsB = 0
+  for (const s of subs) {
+    if (s.winner_side == null) continue
+    decidedCount += 1
+    const p = getCustomSubMatchPoints(s)
+    if (s.winner_side === 'a') {
+      winsA += 1
+      ptsA += p
+    } else if (s.winner_side === 'b') {
+      winsB += 1
+      ptsB += p
+    } else if (s.winner_side === 'draw') {
+      draws += 1
+      ptsA += p / 2
+      ptsB += p / 2
+    }
+  }
+  return { decidedCount, winsA, winsB, draws, ptsA, ptsB }
+}
+
 export interface SportStandingRow {
   team: Team
   played: number
@@ -1624,11 +1667,7 @@ export function calculateSportTournamentStandings(
       rowB.played += 1
 
       if (decidedSubs.length > 0) {
-        const wA = decidedSubs.filter(r => r.winner_side === 'a').length
-        const wB = decidedSubs.filter(r => r.winner_side === 'b').length
-        const draws = decidedSubs.filter(r => r.winner_side === 'draw').length
-        const ptsA = wA * 2 + draws
-        const ptsB = wB * 2 + draws
+        const { winsA: wA, winsB: wB, draws, ptsA, ptsB } = summarizeCustomSubMatches(decidedSubs)
         rowA.won += wA
         rowA.lost += wB
         rowA.tied += draws
@@ -1651,7 +1690,7 @@ export function calculateSportTournamentStandings(
           opponentName: rowB.team.name,
           pointsEarned: ptsA,
           oppPointsEarned: ptsB,
-          outcome: wA > wB ? 'WIN' : wB > wA ? 'LOSE' : 'DRAW',
+          outcome: ptsA > ptsB ? 'WIN' : ptsB > ptsA ? 'LOSE' : 'DRAW',
         })
         rowB.matchHistory!.push({
           matchNumber: m.match_number,
@@ -1659,7 +1698,7 @@ export function calculateSportTournamentStandings(
           opponentName: rowA.team.name,
           pointsEarned: ptsB,
           oppPointsEarned: ptsA,
-          outcome: wB > wA ? 'WIN' : wA > wB ? 'LOSE' : 'DRAW',
+          outcome: ptsB > ptsA ? 'WIN' : ptsA > ptsB ? 'LOSE' : 'DRAW',
         })
       } else {
         const wonA = m.winner_team_id === rowA.team.id
