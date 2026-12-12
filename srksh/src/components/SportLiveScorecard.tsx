@@ -1716,11 +1716,11 @@ export default function SportLiveScorecard({
                     {customSubResults.map(sub => {
                       const winLabel =
                         sub.winner_side === 'a'
-                          ? `${teamA?.name ?? 'Team A'} Won (+1 pt)`
+                          ? `${teamA?.name ?? 'Team A'} Won (+2 pts)`
                           : sub.winner_side === 'b'
-                          ? `${teamB?.name ?? 'Team B'} Won (+1 pt)`
+                          ? `${teamB?.name ?? 'Team B'} Won (+2 pts)`
                           : sub.winner_side === 'draw'
-                          ? 'Draw'
+                          ? 'Draw (+1 pt)'
                           : 'Pending'
                       return (
                         <div

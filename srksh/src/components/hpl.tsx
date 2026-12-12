@@ -294,7 +294,7 @@ export function SportCard({ sport, bundle, teams, defaultOpen }: { sport: Sport;
                 <span className="font-serif font-bold text-bark">
                   {sportConfig.emoji} {sport.name} Leaderboard
                 </span>
-                <span className="text-[11px] text-bark-soft">+1 pt per match win</span>
+                <span className="text-[11px] text-bark-soft">+2 pts per match win</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">

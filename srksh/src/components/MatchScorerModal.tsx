@@ -798,7 +798,7 @@ export default function MatchScorerModal({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-bark-soft">
-                  Pick who <strong>Won</strong> each inner match (+1 pt per match win on the leaderboard).
+                  Pick who <strong>Won</strong> each inner match (+2 pts per match win on the leaderboard).
                 </p>
                 <button
                   type="button"
@@ -831,11 +831,11 @@ export default function MatchScorerModal({
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-semibold text-bark-soft">
                           {sub.winner_side === 'a'
-                            ? `${teamA?.name ?? 'Team A'} Won (+1 pt)`
+                            ? `${teamA?.name ?? 'Team A'} Won (+2 pts)`
                             : sub.winner_side === 'b'
-                            ? `${teamB?.name ?? 'Team B'} Won (+1 pt)`
+                            ? `${teamB?.name ?? 'Team B'} Won (+2 pts)`
                             : sub.winner_side === 'draw'
-                            ? 'Draw (0 pts)'
+                            ? 'Draw (+1 pt each)'
                             : 'Pending'}
                         </span>
                         {customSubResults.length > 1 && (
@@ -940,11 +940,15 @@ export default function MatchScorerModal({
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-bark px-3.5 py-2 text-xs text-ivory">
                 <span className="font-semibold">Points in this fixture:</span>
                 <span className="font-bold text-saffron">
-                  {teamA?.name ?? 'Team A'}: {customSubResults.filter(r => r.winner_side === 'a').length} pt
-                  {customSubResults.filter(r => r.winner_side === 'a').length === 1 ? '' : 's'}
-                  {' · '}
-                  {teamB?.name ?? 'Team B'}: {customSubResults.filter(r => r.winner_side === 'b').length} pt
-                  {customSubResults.filter(r => r.winner_side === 'b').length === 1 ? '' : 's'}
+                  {(() => {
+                    const pA =
+                      customSubResults.filter(r => r.winner_side === 'a').length * 2 +
+                      customSubResults.filter(r => r.winner_side === 'draw').length
+                    const pB =
+                      customSubResults.filter(r => r.winner_side === 'b').length * 2 +
+                      customSubResults.filter(r => r.winner_side === 'draw').length
+                    return `${teamA?.name ?? 'Team A'}: ${pA} pt${pA === 1 ? '' : 's'} · ${teamB?.name ?? 'Team B'}: ${pB} pt${pB === 1 ? '' : 's'}`
+                  })()}
                 </span>
               </div>
             </div>

@@ -1627,54 +1627,59 @@ export function calculateSportTournamentStandings(
         const wA = decidedSubs.filter(r => r.winner_side === 'a').length
         const wB = decidedSubs.filter(r => r.winner_side === 'b').length
         const draws = decidedSubs.filter(r => r.winner_side === 'draw').length
+        const ptsA = wA * 2 + draws
+        const ptsB = wB * 2 + draws
         rowA.won += wA
         rowA.lost += wB
         rowA.tied += draws
-        rowA.points += wA
+        rowA.points += ptsA
         rowA.forVal += wA
         rowA.againstVal += wB
 
         rowB.won += wB
         rowB.lost += wA
         rowB.tied += draws
-        rowB.points += wB
+        rowB.points += ptsB
         rowB.forVal += wB
         rowB.againstVal += wA
 
-        rowA.pointBreakdown!.push(wA)
-        rowB.pointBreakdown!.push(wB)
+        rowA.pointBreakdown!.push(ptsA)
+        rowB.pointBreakdown!.push(ptsB)
         rowA.matchHistory!.push({
           matchNumber: m.match_number,
           roundName: m.round_name,
           opponentName: rowB.team.name,
-          pointsEarned: wA,
-          oppPointsEarned: wB,
+          pointsEarned: ptsA,
+          oppPointsEarned: ptsB,
           outcome: wA > wB ? 'WIN' : wB > wA ? 'LOSE' : 'DRAW',
         })
         rowB.matchHistory!.push({
           matchNumber: m.match_number,
           roundName: m.round_name,
           opponentName: rowA.team.name,
-          pointsEarned: wB,
-          oppPointsEarned: wA,
+          pointsEarned: ptsB,
+          oppPointsEarned: ptsA,
           outcome: wB > wA ? 'WIN' : wA > wB ? 'LOSE' : 'DRAW',
         })
       } else {
         const wonA = m.winner_team_id === rowA.team.id
         const wonB = m.winner_team_id === rowB.team.id
-        const ptsA = wonA ? 1 : 0
-        const ptsB = wonB ? 1 : 0
+        const isDraw = !wonA && !wonB
+        const ptsA = wonA ? 2 : isDraw ? 1 : 0
+        const ptsB = wonB ? 2 : isDraw ? 1 : 0
         if (wonA) {
           rowA.won += 1
-          rowA.points += 1
+          rowA.points += 2
           rowB.lost += 1
         } else if (wonB) {
           rowB.won += 1
-          rowB.points += 1
+          rowB.points += 2
           rowA.lost += 1
         } else {
           rowA.tied += 1
           rowB.tied += 1
+          rowA.points += 1
+          rowB.points += 1
         }
         rowA.pointBreakdown!.push(ptsA)
         rowB.pointBreakdown!.push(ptsB)
